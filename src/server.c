@@ -9,16 +9,16 @@
 #include <stdio.h>
 #include <unistd.h>
 
-#define RESERVED_PORT_START 22222
+#define RESERVED_PORTS_START 22222
 #define MC_ADDR "ff0e::abcd"
 
 typedef struct Lobby {
     bool in_use;
-    Player players[4];
+    int player_tcp_socks[4];
     char n_players;
     bool duos;
-    int udp_sock_fd;
-    int mc_sock_fd;
+    int udp_sock;
+    int mc_sock;
     int udp_port;
     int mc_port;
     struct sockaddr_in6 mc_addr;
@@ -26,28 +26,28 @@ typedef struct Lobby {
 
 Lobby lobbies[N_LOBBIES] = {0};
 
-int initialise_match(int m_index, bool duos) {
+int initialise_match(int l_index, bool duos) {
     int ret;
 
-    lobbies[m_index].udp_port = RESERVED_PORT_START + (m_index * 2);
-    lobbies[m_index].mc_port = RESERVED_PORT_START + (2 * m_index) + 1;
+    lobbies[l_index].udp_port = RESERVED_PORTS_START + (l_index * 2);
+    lobbies[l_index].mc_port = RESERVED_PORTS_START + (2 * l_index) + 1;
 
-    lobbies[m_index].udp_sock_fd = create_server_udp_socket(lobbies[m_index].udp_port);
-    if (lobbies[m_index].udp_sock_fd == -1) {
+    lobbies[l_index].udp_sock = create_server_udp_socket(lobbies[l_index].udp_port);
+    if (lobbies[l_index].udp_sock == -1) {
         return -1;
     }
 
-    lobbies[m_index].mc_sock_fd = create_udp_socket();
-    if (lobbies[m_index].mc_sock_fd == -1) {
-        close(lobbies[m_index].udp_sock_fd);
+    lobbies[l_index].mc_sock = create_udp_socket();
+    if (lobbies[l_index].mc_sock == -1) {
+        close(lobbies[l_index].udp_sock);
         return -1;
     }
 
-    memset(&lobbies[m_index].mc_addr, 0, sizeof(struct sockaddr_in6));
-    lobbies[m_index].mc_addr.sin6_family = AF_INET6;
-    inet_pton(AF_INET6, MC_ADDR, &lobbies[m_index].mc_addr.sin6_addr);
-    lobbies[m_index].mc_addr.sin6_port = htons(lobbies[m_index].mc_port);
-    lobbies[m_index].mc_addr.sin6_scope_id = 0;
+    memset(&lobbies[l_index].mc_addr, 0, sizeof(struct sockaddr_in6));
+    lobbies[l_index].mc_addr.sin6_family = AF_INET6;
+    inet_pton(AF_INET6, MC_ADDR, &lobbies[l_index].mc_addr.sin6_addr);
+    lobbies[l_index].mc_addr.sin6_port = htons(lobbies[l_index].mc_port);
+    lobbies[l_index].mc_addr.sin6_scope_id = 0;
 
     return 0;
 }
@@ -65,7 +65,7 @@ int send_lobby_join_message(Lobby l, int p_id) {
     int written = 0;
     int len = sizeof(buf);
     while (offset < len) {
-        written = write(l.players[p_id].tcp_sock, ((char *)buf) + offset, len - offset);
+        written = write(l.player_tcp_socks[p_id], ((char *)buf) + offset, len - offset);
         if (written == -1) {
             perror("write");
             return -1;
@@ -76,7 +76,7 @@ int send_lobby_join_message(Lobby l, int p_id) {
     return 0;
 }
 
-int add_player(Player p, bool duos) {
+int add_player(int player_tcp_sock, bool duos) {
     int ret;
 
     int l_index = 0;
@@ -116,7 +116,7 @@ int add_player(Player p, bool duos) {
 
     int p_id = l.n_players;
 
-    l.players[l.n_players] = p;
+    l.player_tcp_socks[l.n_players] = player_tcp_sock;
     l.n_players++;
 
     ret = send_lobby_join_message(l, p_id);

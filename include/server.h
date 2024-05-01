@@ -5,10 +5,7 @@
 
 #define N_LOBBIES 10
 
-typedef struct Player {
-    int tcp_sock;
-} Player;
-
-int add_player(Player p, bool duos);
+/* TODO nom ambigu a changer plus tard (quand on aura plus de precision) */
+int add_player(int player_tcp_sock, bool duos);
 
 #endif
