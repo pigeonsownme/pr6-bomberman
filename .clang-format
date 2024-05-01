@@ -3,3 +3,4 @@ ColumnLimit: 120
 IndentCaseLabels: true
 AllowShortEnumsOnASingleLine: false
 AllowShortFunctionsOnASingleLine: None
+InsertBraces: true
