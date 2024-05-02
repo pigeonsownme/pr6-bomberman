@@ -1,4 +1,5 @@
 bin
 *.o
 bomberman
+bomberman_server
 .vscode

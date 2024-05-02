@@ -1,5 +1,8 @@
 #include "../include/network.h"
 
+#include "../include/client.h"
+#include "../include/server.h"
+#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -9,92 +12,86 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#define PORT 12345
+char *get_name_of_executable(char *argv0) {
+    char *out = argv0;
 
-void bomberman_server() {
-    int server_sock = create_server_tcp_socket(PORT);
-    if (server_sock == -1) {
-        exit(EXIT_FAILURE);
-    }
-
-    while (true) {
-        int client_sock = accept(server_sock, NULL, NULL);
-        printf("A client has connected\n");
-
-        sleep(1);
-
-        char *message = "Hello !!! UwU\nHow's it going ? OwO\n";
-        int len = strlen(message);
-
-        uint16_t header = htons(len);
-        write(client_sock, &header, sizeof(header));
-        printf("Sent header (%d)\n", len);
-
-        sleep(1);
-
-        int offset = 0;
-        int written;
-        while (offset < len) {
-            written = write(client_sock, message, strlen(message));
-            if (written == -1) {
-                perror("write");
-                close(client_sock);
-                close(server_sock);
-                exit(EXIT_FAILURE);
-            }
-            offset += written;
+    char *c = argv0;
+    while (*c != '\0') {
+        if (*c == '/') {
+            out = c + 1;
         }
-
-        printf("Message sent successfully. Closing connection...\n");
-
-        sleep(1);
-
-        close(client_sock);
+        ++c;
     }
-}
 
-void bomberman_client() {
-    int sock = create_client_tcp_socket("localhost", PORT);
-    if (sock == -1) {
-        exit(EXIT_FAILURE);
-    }
-    printf("Connected successfully\n");
-
-    sleep(1);
-
-    char buf[1024];
-
-    uint16_t len;
-    read(sock, &len, sizeof(uint16_t));
-    len = ntohs(len);
-    printf("Received header (%d)\n", len);
-
-    sleep(1);
-
-    int offset = 0;
-    int received = 0;
-    while (offset < len) {
-        received = read(sock, buf + offset, len - offset);
-        if (received == -1) {
-            perror("read");
-            close(sock);
-            exit(EXIT_FAILURE);
-        }
-        offset += received;
-    }
-    buf[offset] = '\0';
-    printf("Received message :\n%s", buf);
-
-    sleep(1);
-
-    printf("Closing connection.\n");
-    close(sock);
+    return out;
 }
 
 int main(int argc, char *argv[]) {
-    if (argc >= 2 && strcmp(argv[1], "-s") == 0) {
-        bomberman_server();
+    char *exec_name = get_name_of_executable(argv[0]);
+    if (strcmp(exec_name, "bomberman_server") == 0) {
+        int port = 0;
+        for (int i = 1; i < argc; ++i) {
+            port = atoi(argv[i]);
+            if (port == 0) {
+                fprintf(stderr, "Usage: %s <[--port ]port>\n", exec_name);
+                exit(EXIT_FAILURE);
+            }
+        }
+        bomberman_server(port);
     } else {
-        bomberman_client();
+        bool duos = false;
+        int port = 0;
+        char *addr = NULL;
+        for (int i = 1; i < argc; ++i) {
+            if (strcmp("--duos", argv[i]) == 0 || strcmp("-d", argv[i]) == 0) {
+                duos = true;
+            } else if (strcmp("--free-for-all", argv[i]) == 0 || strcmp("-ffa", argv[i]) == 0) {
+                duos = false;
+            } else if (strcmp("--port", argv[i]) == 0 || strcmp("-p", argv[i]) == 0) {
+                ++i;
+                if (i >= argc) {
+                    fprintf(stderr, "Usage: %s [--duos|--free-for-all] <[--address ]address> <[--port ]port>\n",
+                            exec_name);
+                    exit(EXIT_FAILURE);
+                }
+                port = atoi(argv[i]);
+                if (port == 0) {
+                    fprintf(stderr, "Usage: %s [--duos|--free-for-all] <[--address ]address> <[--port ]port>\n",
+                            exec_name);
+                    exit(EXIT_FAILURE);
+                }
+            } else if (strcmp("--address", argv[i]) == 0 || strcmp("-a", argv[i]) == 0) {
+                ++i;
+                if (i >= argc) {
+                    fprintf(stderr, "Usage: %s [--duos|--free-for-all] <[--address ]address> <[--port ]port>\n",
+                            exec_name);
+                    exit(EXIT_FAILURE);
+                }
+                if (strcmp("localhost", argv[i]) == 0 || inet_pton(AF_INET6, argv[i], NULL) == 1) {
+                    addr = argv[i];
+                } else {
+                    fprintf(stderr, "Usage: %s [--duos|--free-for-all] <[--address ]address> <[--port ]port>\n",
+                            exec_name);
+                    exit(EXIT_FAILURE);
+                }
+            } else if (strcmp("localhost", argv[i]) == 0 || inet_pton(AF_INET6, argv[i], NULL) == 1) {
+                addr = argv[i];
+            } else if (addr != NULL && port == 0) {
+                port = atoi(argv[i]);
+                if (port == 0) {
+                    fprintf(stderr, "Usage: %s [--duos] address port\n", exec_name);
+                    exit(EXIT_FAILURE);
+                }
+            } else {
+                fprintf(stderr, "Usage: %s [--duos|--free-for-all] <[--address ]address> <[--port ]port>\n", exec_name);
+                exit(EXIT_FAILURE);
+            }
+        }
+
+        if (addr == NULL) {
+            fprintf(stderr, "Usage: %s [--duos|--free-for-all] <[--address ]address> <[--port ]port>\n", exec_name);
+            exit(EXIT_FAILURE);
+        }
+        bomberman_client(addr, port, duos);
     }
 }
