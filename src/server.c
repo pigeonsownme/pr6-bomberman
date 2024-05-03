@@ -114,7 +114,7 @@ int receive_player_ready_message(int l_index, int p_id) {
     return 0;
 }
 
-void close_lobby(l_index) {
+void close_lobby(int l_index) {
     /* TODO close the lobby for reuse */
 }
 
