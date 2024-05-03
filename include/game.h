@@ -5,7 +5,7 @@
 #define MAX_BOMBS 10
 #define GRID_WIDTH 20
 #define GRID_HEIGHT 20
-#define BOMB_TIMER 3
+#define BOMB_TIMER 3000
 #define BOMB_DEFAULT_RANGE 5
 typedef struct Game {
     Tile grid[GRID_HEIGHT][GRID_WIDTH];
@@ -23,7 +23,8 @@ typedef enum Action {
     MOVE_E,
     MOVE_S,
     MOVE_W,
-    PLACE_BOMB
+    PLACE_BOMB,
+    NONE
 } Action;
 typedef struct Bomb{
     bool active;

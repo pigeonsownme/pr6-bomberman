@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <stdbool.h>
+
 Game *game_create(bool is_2v2) {
     Game *game = malloc(sizeof(Game));
     if (game != NULL) {
@@ -196,7 +197,6 @@ void update_bombs(Game *game, float delta_time) {
             if (bomb->countdown <= 0) {
                 explode_bomb(game, bomb);
                 bomb->active = false;
-                game->players[bomb->owner_id].bomb_count++;
             }
         }
     }
