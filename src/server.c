@@ -78,11 +78,15 @@ int receive_player_ready_message(int l_index, int p_id) {
 
     int ret;
     uint16_t message;
-    ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, &message, sizeof(uint16_t));
+    char buf[2];
+    // ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, &message, sizeof(message));
+    ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, buf, 1);
+    ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, buf + 1, 1);
     if (ret == -1) {
         pthread_mutex_unlock(&locks[l_index]);
         return -1;
     }
+    message = *((uint16_t *)&buf);
 
     int r_p_id = (ntohs(message) >> 1) % 4;
     if (p_id != r_p_id) {
@@ -110,6 +114,10 @@ int receive_player_ready_message(int l_index, int p_id) {
     return 0;
 }
 
+void close_lobby(l_index) {
+    /* TODO close the lobby for reuse */
+}
+
 void *manage_lobby(void *args) {
     int l_index = (long)args;
     int ret;
@@ -118,10 +126,12 @@ void *manage_lobby(void *args) {
     while (true) {
         pthread_mutex_lock(&locks[l_index]);
 
+        /* -------------TEST----------------------------------------------------------------*/
         char test[100] = "This is a test.";
         char len = strlen(test);
         ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, &len, 1);
         ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, test, len);
+        /* -------------TEST----------------------------------------------------------------*/
 
         if (lobby_ready_to_play(l_index)) {
             pthread_mutex_unlock(&locks[l_index]);
@@ -161,11 +171,13 @@ void *manage_lobby(void *args) {
                 timeradd(&delta, &lobbies[l_index].players[i].since_joined, &lobbies[l_index].players[i].since_joined);
 
                 if (FD_ISSET(lobbies[l_index].players[i].tcp_sock, &set)) {
-                    ret = receive_player_ready_message(l_index, i);
-                    if (ret == 0) {
-                        lobbies[l_index].players[i].ready = true;
-                    } else {
-                        lobby_player_kick(l_index, i);
+                    if (!lobbies[l_index].players[i].ready) {
+                        ret = receive_player_ready_message(l_index, i);
+                        if (ret == 0) {
+                            lobbies[l_index].players[i].ready = true;
+                        } else {
+                            lobby_player_kick(l_index, i);
+                        }
                     }
                 } else if (lobbies[l_index].players[i].since_joined.tv_sec > PLAYER_TIMEOUT) {
                     lobby_player_kick(l_index, i);
@@ -176,6 +188,8 @@ void *manage_lobby(void *args) {
     }
 
     // TODO now start the game itself
+
+    close_lobby(l_index);
 
     return NULL;
 }
@@ -269,7 +283,7 @@ int add_player(int player_tcp_sock, bool duos) {
             pthread_mutex_unlock(&locks[l_index]);
             l_index++;
             continue;
-        } else if (duos == lobbies[l_index].duos && lobby_is_full(l_index)) {
+        } else if (duos == lobbies[l_index].duos && !lobby_is_full(l_index)) {
             break;
         } else {
             pthread_mutex_unlock(&locks[l_index]);
