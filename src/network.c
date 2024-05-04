@@ -1,6 +1,7 @@
 #include "../include/network.h"
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,8 +15,12 @@ int tcp_send(int sock, void *start, size_t len) {
     while (offset < len) {
         written = write(sock, ((char *)start) + offset, len - offset);
         if (written == -1) {
-            perror("write");
-            return -1;
+            if (errno == EPIPE) {
+                return -2;
+            } else {
+                perror("write");
+                return -1;
+            }
         }
         offset += written;
     }
@@ -27,11 +32,15 @@ int tcp_receive(int sock, void *dest, size_t len) {
     int r;
     while (offset < len) {
         r = read(sock, ((char *)dest) + offset, len - offset);
-        if (r == -1) {
-            perror("read");
-            return -1;
+        switch (r) {
+            case -1:
+                perror("read");
+                return -1;
+            case 0:
+                return -2;
+            default:
+                offset += r;
         }
-        offset += r;
     }
     return 0;
 }

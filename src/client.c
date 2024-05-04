@@ -87,18 +87,18 @@ void bomberman_client(char *addr, int port, bool duos) {
     send_player_ready_message(tcp_sock, duos, p_id, team);
 
     /*----------------------------TEST------------------------*/
-    char test[100];
-    char len;
-    ret = multicast_receive(mc_sock, &len, 1);
-    if (ret == -1) {
-        exit(EXIT_FAILURE);
-    }
-    ret = multicast_receive(mc_sock, test, len);
-    if (ret == -1) {
-        exit(EXIT_FAILURE);
-    }
-    test[(int) len] = '\0';
-    printf("Received test multicast message: %s\n", test);
+    // char test[100];
+    // char len;
+    // ret = multicast_receive(mc_sock, &len, 1);
+    // if (ret == -1) {
+    //     exit(EXIT_FAILURE);
+    // }
+    // ret = multicast_receive(mc_sock, test, len);
+    // if (ret == -1) {
+    //     exit(EXIT_FAILURE);
+    // }
+    // test[(int) len] = '\0';
+    // printf("Received test multicast message: %s\n", test);
     /*----------------------------TEST------------------------*/
 
     exit(EXIT_SUCCESS);

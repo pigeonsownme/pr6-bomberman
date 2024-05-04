@@ -3,12 +3,15 @@
 #include "../include/network.h"
 #include <arpa/inet.h>
 #include <assert.h>
+#include <bits/pthreadtypes.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/select.h>
+#include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -130,6 +133,7 @@ void close_lobby(int l_index) {
     }
     close(lobbies[l_index].udp_sock);
     close(lobbies[l_index].mc_sock);
+    lobbies[l_index].in_use = false;
 
     pthread_mutex_unlock(&locks[l_index]);
 }
@@ -288,8 +292,27 @@ int send_lobby_join_message(Lobby l, int p_id) {
     return 0;
 }
 
-int add_player(int player_tcp_sock, bool duos) {
+int receive_client_join_message(int client_sock, uint16_t *dest) {
+    return tcp_receive(client_sock, dest, sizeof(uint16_t));
+}
+
+void *add_player(void *arg) {
     int ret;
+
+    int client_sock = (long)arg;
+
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(client_sock, &set);
+    select(client_sock + 1, &set, NULL, NULL, NULL);
+    uint16_t message;
+    ret = receive_client_join_message(client_sock, &message);
+    if (ret == -1) {
+        close(client_sock);
+        pthread_exit(NULL);
+    }
+
+    bool duos = (2 == ntohs(message << 3));
 
     int l_index = 0;
     // look for a lobby awaiting players
@@ -322,13 +345,15 @@ int add_player(int player_tcp_sock, bool duos) {
 
         // if no in_use matches, failure
         if (l_index == N_LOBBIES) {
-            return -1;
+            close(client_sock);
+            pthread_exit(NULL);
         }
 
         ret = initialise_lobby(l_index, duos);
         if (ret == -1) {
             pthread_mutex_unlock(&locks[l_index]);
-            return -1;
+            close(client_sock);
+            pthread_exit(NULL);
         }
     }
 
@@ -341,25 +366,23 @@ int add_player(int player_tcp_sock, bool duos) {
     }
     if (p_id == -1) {
         pthread_mutex_unlock(&locks[l_index]);
-        return -1;
+        close(client_sock);
+        pthread_exit(NULL);
     }
 
-    lobbies[l_index].players[p_id].tcp_sock = player_tcp_sock;
+    lobbies[l_index].players[p_id].tcp_sock = client_sock;
 
     ret = send_lobby_join_message(lobbies[l_index], p_id);
     if (ret == -1) {
         pthread_mutex_unlock(&locks[l_index]);
-        return -1;
+        close(client_sock);
+        pthread_exit(NULL);
     }
 
     lobbies[l_index].players[p_id].joined = true;
     pthread_mutex_unlock(&locks[l_index]);
     printf("Added player %d to lobby %d\n", p_id, l_index);
-    return l_index;
-}
-
-int receive_client_join_message(int client_sock, uint16_t *dest) {
-    return tcp_receive(client_sock, dest, sizeof(uint16_t));
+    return NULL;
 }
 
 void bomberman_server(int port) {
@@ -379,14 +402,10 @@ void bomberman_server(int port) {
         int client_sock = accept(server_sock, NULL, NULL);
         printf("A client has connected\n");
 
-        uint16_t message;
-        ret = receive_client_join_message(client_sock, &message);
-        if (ret == -1) {
-            close(client_sock);
-            continue;
-        }
+        int flags = fcntl(client_sock, F_GETFL, 0);
+        fcntl(client_sock, F_SETFL, flags | O_NONBLOCK);
 
-        bool duos = 2 == ntohs(message << 3);
-        add_player(client_sock, duos);
+        pthread_t t;
+        pthread_create(&t, NULL, &add_player, (void *)(long)client_sock);
     }
 }
