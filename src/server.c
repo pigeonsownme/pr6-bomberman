@@ -70,7 +70,15 @@ bool lobby_ready_to_play(int l_index) {
 
 /* Kicks player `p_id` from lobby `l_index`. */
 void lobby_player_kick(int l_index, int p_id) {
-    // TODO
+    pthread_mutex_lock(&locks[l_index]);
+
+    close(lobbies[l_index].players[p_id].tcp_sock);
+    lobbies[l_index].players[p_id].ready = false;
+    lobbies[l_index].players[p_id].joined = false;
+    lobbies[l_index].players[p_id].since_joined.tv_sec = 0;
+    lobbies[l_index].players[p_id].since_joined.tv_usec = 0;
+
+    pthread_mutex_unlock(&locks[l_index]);
 }
 
 int receive_player_ready_message(int l_index, int p_id) {
@@ -115,7 +123,15 @@ int receive_player_ready_message(int l_index, int p_id) {
 }
 
 void close_lobby(int l_index) {
-    /* TODO close the lobby for reuse */
+    pthread_mutex_lock(&locks[l_index]);
+
+    for (int i = 0; i < 4; ++i) {
+        lobby_player_kick(l_index, i);
+    }
+    close(lobbies[l_index].udp_sock);
+    close(lobbies[l_index].mc_sock);
+
+    pthread_mutex_unlock(&locks[l_index]);
 }
 
 void *manage_lobby(void *args) {
