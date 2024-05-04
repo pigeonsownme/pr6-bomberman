@@ -1,7 +1,6 @@
 #include "../include/network.h"
 
 #include <arpa/inet.h>
-#include <errno.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,15 +13,15 @@ int tcp_send(int sock, void *start, size_t len) {
     int written = 0;
     while (offset < len) {
         written = write(sock, ((char *)start) + offset, len - offset);
-        if (written == -1) {
-            if (errno == EPIPE) {
+        switch (written) {
+            case 0:
                 return -2;
-            } else {
+            case -1:
                 perror("write");
                 return -1;
-            }
+            default:
+                offset += written;
         }
-        offset += written;
     }
     return 0;
 }

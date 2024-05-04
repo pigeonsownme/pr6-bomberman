@@ -84,20 +84,17 @@ void lobby_player_kick(int l_index, int p_id) {
     pthread_mutex_unlock(&locks[l_index]);
 }
 
+/* Returns `0` if the message is received correctly, and `-1` if the message isn't received properly, or is wrong. */
 int receive_player_ready_message(int l_index, int p_id) {
     pthread_mutex_lock(&locks[l_index]);
 
     int ret;
     uint16_t message;
-    char buf[2];
-    // ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, &message, sizeof(message));
-    ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, buf, 1);
-    ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, buf + 1, 1);
-    if (ret == -1) {
+    ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, &message, sizeof(message));
+    if (ret < 0) {
         pthread_mutex_unlock(&locks[l_index]);
         return -1;
     }
-    message = *((uint16_t *)&buf);
 
     int r_p_id = (ntohs(message) >> 1) % 4;
     if (p_id != r_p_id) {
@@ -146,13 +143,6 @@ void *manage_lobby(void *args) {
     while (true) {
         pthread_mutex_lock(&locks[l_index]);
 
-        /* -------------TEST----------------------------------------------------------------*/
-        char test[100] = "This is a test.";
-        char len = strlen(test);
-        ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, &len, 1);
-        ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, test, len);
-        /* -------------TEST----------------------------------------------------------------*/
-
         if (lobby_ready_to_play(l_index)) {
             pthread_mutex_unlock(&locks[l_index]);
             break;
@@ -169,7 +159,7 @@ void *manage_lobby(void *args) {
         }
         struct timeval timeout;
         timeout.tv_sec = 0;
-        timeout.tv_usec = 250000;
+        timeout.tv_usec = 100000;
 
         struct timeval time_before;
         gettimeofday(&time_before, NULL);
@@ -287,9 +277,7 @@ int send_lobby_join_message(Lobby l, int p_id) {
     buf[2] = htons(l.mc_port);
     inet_pton(AF_INET6, MC_ADDR, buf + 3);
 
-    tcp_send(l.players[p_id].tcp_sock, buf, 2 * 11);
-
-    return 0;
+    return tcp_send(l.players[p_id].tcp_sock, buf, 2 * 11);
 }
 
 int receive_client_join_message(int client_sock, uint16_t *dest) {
@@ -307,7 +295,7 @@ void *add_player(void *arg) {
     select(client_sock + 1, &set, NULL, NULL, NULL);
     uint16_t message;
     ret = receive_client_join_message(client_sock, &message);
-    if (ret == -1) {
+    if (ret < 0) {
         close(client_sock);
         pthread_exit(NULL);
     }
@@ -373,7 +361,7 @@ void *add_player(void *arg) {
     lobbies[l_index].players[p_id].tcp_sock = client_sock;
 
     ret = send_lobby_join_message(lobbies[l_index], p_id);
-    if (ret == -1) {
+    if (ret < 0) {
         pthread_mutex_unlock(&locks[l_index]);
         close(client_sock);
         pthread_exit(NULL);
