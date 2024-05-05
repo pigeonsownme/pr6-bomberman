@@ -7,13 +7,6 @@
 #define GRID_HEIGHT 20
 #define BOMB_TIMER 3000
 #define BOMB_DEFAULT_RANGE 5
-typedef struct Game {
-    Tile grid[GRID_HEIGHT][GRID_WIDTH];
-    Player players[NB_PLAYERS];
-    Bomb bombs[MAX_BOMBS];
-    int num_players_alive;  
-    bool is_2v2;
-} Game;
 typedef struct {
     int x, y;   
     bool alive;    
@@ -41,9 +34,28 @@ typedef enum {
 typedef struct {
     TileType type;      
 } Tile;
-Game game_create(bool is_2v2);
+typedef struct Game {
+    Tile grid[GRID_HEIGHT][GRID_WIDTH];
+    Player players[NB_PLAYERS];
+    Bomb bombs[MAX_BOMBS];
+    int num_players_alive;  
+    bool is_2v2;
+} Game;
+
+
+Game* game_create(bool is_2v2);
 void game_free(Game *g);
 void game_execute_action(Game *g, int p_id, Action action);
 void game_update(Game *g, double deltaT);
+void setup_grid(Tile grid[GRID_HEIGHT][GRID_WIDTH]);
+void ensure_clear_starting_positions(Tile grid[GRID_HEIGHT][GRID_WIDTH]);
+void game_initialize(Game *game);
+void place_bomb(Game *game, Player *player);
+void move_player(Game *game, Player *player, int dx, int dy);
+void explode_bomb(Game *game, Bomb *bomb);
+Bomb* find_bomb_at_position(Game *game, int x, int y);
+void execute_action(Game *game, int player_id, Action action);
+void update_bombs(Game *game, float delta_time);
+void update_game_state(Game *game, float delta_time);
 
 #endif
