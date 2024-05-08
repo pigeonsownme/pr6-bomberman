@@ -86,20 +86,7 @@ void bomberman_client(char *addr, int port, bool duos) {
     int mc_sock = create_multicast_receiver_socket(mc_addr, mc_port);
     send_player_ready_message(tcp_sock, duos, p_id, team);
 
-    /*----------------------------TEST------------------------*/
-    char test[100];
-    char len;
-    ret = multicast_receive(mc_sock, &len, 1);
-    if (ret == -1) {
-        exit(EXIT_FAILURE);
-    }
-    ret = multicast_receive(mc_sock, test, len);
-    if (ret == -1) {
-        exit(EXIT_FAILURE);
-    }
-    test[(int) len] = '\0';
-    printf("Received test multicast message: %s\n", test);
-    /*----------------------------TEST------------------------*/
+    mc_sock = mc_sock; // TODO this avoids a warning while we wait for mc_sock to be used
 
     exit(EXIT_SUCCESS);
 }
