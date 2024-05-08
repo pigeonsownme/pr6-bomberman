@@ -2,7 +2,14 @@
 #include <stdlib.h>
 #include <time.h>
 #include <stdbool.h>
-
+#include <arpa/inet.h> 
+#include <stdio.h>
+#include <string.h>
+void game_free(Game *g) {
+    if (g != NULL) {
+        free(g);
+    }
+}
 Game *game_create(bool is_2v2) {
     Game *game = malloc(sizeof(Game));
     if (game != NULL) {
@@ -13,7 +20,6 @@ Game *game_create(bool is_2v2) {
 }
 
 void setup_grid(Tile grid[GRID_HEIGHT][GRID_WIDTH]) {
-    srand(time(NULL)); 
 
     for (int y = 0; y < GRID_HEIGHT; y++) {
         for (int x = 0; x < GRID_WIDTH; x++) {
@@ -59,12 +65,13 @@ void ensure_clear_starting_positions(Tile grid[GRID_HEIGHT][GRID_WIDTH]) {
 }
 
 void game_initialize(Game *game) {
+    srand(time(NULL)); 
     setup_grid(game->grid);
     game->num_players_alive = NB_PLAYERS;
     int starting_positions[4][2] = {
         {0,0}, {0, GRID_WIDTH - 1}, {GRID_HEIGHT - 1, 0}, {GRID_HEIGHT - 1, GRID_WIDTH - 1}
     };
-
+    game->current_msg_number=0;
     for (int i = 0; i < NB_PLAYERS; i++) {
         game->players[i].x = starting_positions[i][0];
         game->players[i].y = starting_positions[i][1];
@@ -200,4 +207,127 @@ void update_bombs(Game *game, float delta_time) {
             }
         }
     }
+}
+int serialize_game_state(Game *game, uint8_t *buffer, int buf_size) {
+    int idx = 0;
+
+    if (buf_size < 4 + GRID_HEIGHT * GRID_WIDTH) return -1; // Ensure there is enough buffer space
+
+    // Header
+    buffer[idx++] = 11; // CODEREQ
+    buffer[idx++] = 0;  // ID
+    buffer[idx++] = 0;  // EQ
+    uint16_t num = htons(game->current_msg_number++); // Message number, ensure this is defined and incremented somewhere
+    memcpy(buffer + idx, &num, sizeof(uint16_t));
+    idx += sizeof(uint16_t);
+
+    // Grid dimensions
+    uint16_t height = htons(GRID_HEIGHT);
+    memcpy(buffer + idx, &height, sizeof(uint16_t));
+    idx += sizeof(uint16_t);
+    uint16_t width = htons(GRID_WIDTH);
+    memcpy(buffer + idx, &width, sizeof(uint16_t));
+    idx += sizeof(uint16_t);
+
+    // Serialize grid tiles
+    for (int y = 0; y < GRID_HEIGHT; y++) {
+        for (int x = 0; x < GRID_WIDTH; x++) {
+            if (idx >= buf_size) return -1;  // Check buffer overflow
+            buffer[idx++] = game->grid[y][x].type;
+        }
+    }
+
+    return idx; // Return the number of bytes written
+}
+/*int serialize_differential_update(const Game *game, uint8_t *buffer, int buf_size, const TileType last_full_update[][GRID_WIDTH]) {
+    int idx = 0;
+    if (buf_size < 6) return -1; // Minimum buffer size for header
+
+    // Header
+    buffer[idx++] = 12; // CODEREQ
+    buffer[idx++] = 0;  // ID
+    buffer[idx++] = 0;  // EQ
+    uint16_t num = htons(game->current_msg_number % 65536);
+    memcpy(buffer + idx, &num, sizeof(uint16_t));
+    idx += sizeof(uint16_t);
+
+    int count_changes = 0; // To count the number of changes
+    int start_idx = idx; // Start index for number of changes
+    idx += 2; // Reserve space for NB
+
+    // Loop through grid to find differences
+    for (int y = 0; y < GRID_HEIGHT; y++) {
+        for (int x = 0; x < GRID_WIDTH; x++) {
+            if (game->grid[y][x].type != last_full_update[y][x]) {
+                if (idx + 3 > buf_size) return -1; // Check buffer space for 3 more bytes
+                buffer[idx++] = y;
+                buffer[idx++] = x;
+                buffer[idx++] = game->grid[y][x].type;
+                count_changes++;
+            }
+        }
+    }
+
+    // Encode the number of changes
+    uint16_t nb = htons(count_changes);
+    memcpy(buffer + start_idx, &nb, sizeof(uint16_t));
+
+    // Update last known full state to current for next differential
+    memcpy(last_full_update, game->grid, sizeof(TileType) * GRID_HEIGHT * GRID_WIDTH);
+
+    return idx; // Return the number of bytes written
+}*/
+// Helper function to fill the game with test data
+void fill_game_with_test_data(Game *game) {
+    // Initialize the grid with alternating empty and destructible walls
+    for (int y = 0; y < GRID_HEIGHT; y++) {
+        for (int x = 0; x < GRID_WIDTH; x++) {
+            game->grid[y][x].type = (x + y) % 2 ? TILE_EMPTY : TILE_DESTRUCTIBLE;
+        }
+    }
+
+    // Add some players at specific locations
+    for (int i = 0; i < NB_PLAYERS; i++) {
+        game->players[i].x = 2 * i;
+        game->players[i].y = 2 * i;
+        game->players[i].alive = true;
+    }
+
+    // Place some bombs
+    for (int i = 0; i < MAX_BOMBS; i++) {
+        game->bombs[i].active = true;
+        game->bombs[i].x = i;
+        game->bombs[i].y = i;
+        game->bombs[i].countdown = BOMB_TIMER - 100 * i;
+        game->bombs[i].range = BOMB_DEFAULT_RANGE;
+    }
+
+    game->num_players_alive = NB_PLAYERS;
+    game->is_2v2 = false; // Just a default for testing
+}
+
+// Serialize and print the buffer content for inspection
+void print_serialized_data(uint8_t *buffer, int length) {
+    printf("Serialized Data (%d bytes): ", length);
+    for (int i = 0; i < length; i++) {
+        printf("%02X ", buffer[i]);
+    }
+    printf("\n");
+}
+
+// Main function for testing
+int main() {
+    Game game;
+    uint8_t buffer[4096]; // Buffer large enough for our test
+
+    fill_game_with_test_data(&game);
+    int serialized_length = serialize_game_state(&game, buffer, sizeof(buffer));
+
+    if (serialized_length < 0) {
+        printf("Serialization failed.\n");
+        return 1;
+    }
+
+    print_serialized_data(buffer, serialized_length);
+    return 0;
 }

@@ -23,6 +23,7 @@ typedef struct Bomb{
     bool active;
     int x, y;     
     int countdown;
+    int range;
 } Bomb;
 typedef enum {
     TILE_EMPTY,
@@ -40,8 +41,19 @@ typedef struct Game {
     Bomb bombs[MAX_BOMBS];
     int num_players_alive;  
     bool is_2v2;
+    int current_msg_number;
 } Game;
-
+#pragma pack(push, 1)  // Ensures no padding is added between the struct fields
+typedef struct {
+    uint8_t  codereq;
+    uint8_t  id;
+    uint8_t  eq;
+    uint16_t num;
+    uint16_t hauteur;
+    uint16_t largeur;
+    uint8_t  grid[GRID_HEIGHT][GRID_WIDTH];  
+} GameState;
+#pragma pack(pop)
 
 Game* game_create(bool is_2v2);
 void game_free(Game *g);

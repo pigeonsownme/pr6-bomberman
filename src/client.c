@@ -7,6 +7,8 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <net/if.h>
 
 int send_server_join_message(int server_tcp_sock, bool duos) {
     uint16_t message = htons((duos ? 2 : 1) << 3);
@@ -38,6 +40,14 @@ int send_player_ready_message(int tcp_sock, bool duos, int p_id, int team) {
     }
 
     return 0;
+}
+void send_player_action(int udp_sock, struct sockaddr_in6 *serv_addr,int p_id int action) {
+    uint16_t buffer[2];
+    buffer[0] = htons(action);
+    int ret = sendto(udp_sock, buffer, sizeof(buffer), 0, (struct sockaddr *)serv_addr, sizeof(*serv_addr));
+    if (ret < 0) {
+        perror("Failed to send action");
+    }
 }
 
 void bomberman_client(char *addr, int port, bool duos) {
@@ -85,6 +95,7 @@ void bomberman_client(char *addr, int port, bool duos) {
 
     int mc_sock = create_multicast_receiver_socket(mc_addr, mc_port);
     send_player_ready_message(tcp_sock, duos, p_id, team);
+    game_loop(udp_sock, player_id);
 
     /*----------------------------TEST------------------------*/
     char test[100];
