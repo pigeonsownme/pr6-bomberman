@@ -1,73 +1,83 @@
 #ifndef GAME_H
 #define GAME_H
+
 #include <stdbool.h>
+#include <stdint.h>
+
 #define NB_PLAYERS 4
-#define MAX_BOMBS 10
-#define GRID_WIDTH 20
-#define GRID_HEIGHT 20
+#define MAX_BOMBS 30
+#define GRID_WIDTH 15
+#define GRID_HEIGHT 15
 #define BOMB_TIMER 3000
-#define BOMB_DEFAULT_RANGE 5
+#define BOMB_RANGE 2
+
+typedef struct Position {
+    int x, y;
+} Position;
+
 typedef struct {
-    int x, y;   
-    bool alive;    
+    Position pos;
+    bool alive;
 } Player;
+
 typedef enum Action {
-    MOVE_N,
-    MOVE_E,
-    MOVE_S,
-    MOVE_W,
-    PLACE_BOMB,
-    NONE
+    ACTION_MOVE_N,
+    ACTION_MOVE_E,
+    ACTION_MOVE_S,
+    ACTION_MOVE_W,
+    ACTION_PLACE_BOMB,
+    ACTION_NONE
 } Action;
-typedef struct Bomb{
+
+typedef struct Bomb {
     bool active;
-    int x, y;     
+    Position pos;
     int countdown;
-    int range;
 } Bomb;
+
 typedef enum {
     TILE_EMPTY,
     TILE_INDESTRUCTIBLE,
     TILE_DESTRUCTIBLE,
-    TILE_BOMB,
-    TILE_PLAYER
-} TileType;
-typedef struct {
-    TileType type;      
+    TILE_BOMB
 } Tile;
+
+typedef struct PositionList {
+    Position pos;
+    struct PositionList *next;
+} PositionList;
+
 typedef struct Game {
-    Tile grid[GRID_HEIGHT][GRID_WIDTH];
+    Tile grid[GRID_WIDTH][GRID_HEIGHT];
     Player players[NB_PLAYERS];
     Bomb bombs[MAX_BOMBS];
-    int num_players_alive;  
+    PositionList *diff;
     bool is_2v2;
-    int current_msg_number;
+    int full_broadcast_number;
+    int diff_broadcast_number;
 } Game;
-#pragma pack(push, 1)  // Ensures no padding is added between the struct fields
-typedef struct {
-    uint8_t  codereq;
-    uint8_t  id;
-    uint8_t  eq;
-    uint16_t num;
-    uint16_t hauteur;
-    uint16_t largeur;
-    uint8_t  grid[GRID_HEIGHT][GRID_WIDTH];  
-} GameState;
-#pragma pack(pop)
 
-Game* game_create(bool is_2v2);
-void game_free(Game *g);
+typedef struct SerializedGameGrid {
+    uint16_t num;
+    int len;
+    uint8_t data[GRID_WIDTH * GRID_HEIGHT];
+} SerializedGame;
+
+typedef struct SerializedGameDiff {
+    uint16_t num;
+    uint8_t nb;
+    int len;
+    uint8_t *data;
+} SerializedGameDiff;
+
+void game_init(Game *g, bool is_2v2);
+/* If there is no winner yet, returns `-1`. Otherwise, returns the id of the winning player if the game was
+ * free-for-all, or the id of the winning team if the game was 2v2. */
+int game_get_winner(Game g);
 void game_execute_action(Game *g, int p_id, Action action);
 void game_update(Game *g, double deltaT);
-void setup_grid(Tile grid[GRID_HEIGHT][GRID_WIDTH]);
-void ensure_clear_starting_positions(Tile grid[GRID_HEIGHT][GRID_WIDTH]);
-void game_initialize(Game *game);
-void place_bomb(Game *game, Player *player);
-void move_player(Game *game, Player *player, int dx, int dy);
-void explode_bomb(Game *game, Bomb *bomb);
-Bomb* find_bomb_at_position(Game *game, int x, int y);
-void execute_action(Game *game, int player_id, Action action);
-void update_bombs(Game *game, float delta_time);
-void update_game_state(Game *game, float delta_time);
+void game_serialise_grid(Game *g, SerializedGameGrid *dest);
+/* Serialises the game diff into `dest`. Returns `0` on success, `-1` on failure (this requires a `malloc` call). */
+int game_serialise_diff(Game *g, SerializedGameDiff *dest);
 
 #endif
