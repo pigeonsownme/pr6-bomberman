@@ -7,6 +7,43 @@
 #include <string.h>
 #include <time.h>
 
+typedef struct Position {
+    int x, y;
+} Position;
+
+typedef struct {
+    Position pos;
+    bool alive;
+} Player;
+
+typedef struct Bomb {
+    bool active;
+    Position pos;
+    int countdown;
+} Bomb;
+
+typedef enum {
+    TILE_EMPTY,
+    TILE_INDESTRUCTIBLE,
+    TILE_DESTRUCTIBLE,
+    TILE_BOMB
+} Tile;
+
+typedef struct PositionList {
+    Position pos;
+    struct PositionList *next;
+} PositionList;
+
+typedef struct Game {
+    Tile grid[GRID_WIDTH][GRID_HEIGHT];
+    Player players[NB_PLAYERS];
+    Bomb bombs[MAX_BOMBS];
+    PositionList *diff;
+    bool is_2v2;
+    int full_broadcast_number;
+    int diff_broadcast_number;
+} Game;
+
 void setup_grid(Tile grid[GRID_HEIGHT][GRID_WIDTH]) {
     for (int x = 0; x < GRID_WIDTH; x++) {
         for (int y = 0; y < GRID_HEIGHT; y++) {
@@ -174,7 +211,7 @@ void execute_action(Game *game, int player_id, Action action) {
     }
 }
 
-void update_bombs(Game *game, float delta_time) {
+void update_bombs(Game *game, int delta_time) {
     for (int i = 0; i < MAX_BOMBS; i++) {
         Bomb *bomb = &game->bombs[i];
         if (bomb->active) {
@@ -186,6 +223,41 @@ void update_bombs(Game *game, float delta_time) {
     }
 }
 
-void update_game_state(Game *game, float delta_time) {
+void update_game_state(Game *game, int delta_time) {
     update_bombs(game, delta_time);
+}
+
+int count_living_players(Game g) {
+    int c = 0;
+    for (int i = 0; i < NB_PLAYERS; ++i) {
+        if (g.players[i].alive) {
+            ++c;
+        }
+    }
+    return c;
+}
+
+bool game_is_over(Game g) {
+    if (g.is_2v2) {
+        return (!g.players[0].alive && !g.players[2].alive) || (!g.players[1].alive && !g.players[3].alive);
+    } else {
+        return count_living_players(g) <= 1;
+    }
+}
+
+int game_get_winner(Game g) {
+    if (count_living_players(g) == 0 || !game_is_over(g)) {
+        return -1;
+    }
+
+    if (g.is_2v2) {
+        return (!g.players[0].alive && !g.players[2].alive) ? 1 : 0;
+    } else {
+        for (int i = 0; i < NB_PLAYERS; ++i) {
+            if (g.players[i].alive) {
+                return i;
+            }
+        }
+        return -1;
+    }
 }
