@@ -61,7 +61,7 @@ typedef struct SerializedGameGrid {
     uint16_t num;
     int len;
     uint8_t data[GRID_WIDTH * GRID_HEIGHT];
-} SerializedGame;
+} SerializedGameGrid;
 
 typedef struct SerializedGameDiff {
     uint16_t num;
