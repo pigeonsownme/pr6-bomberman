@@ -13,11 +13,15 @@ int tcp_send(int sock, void *start, size_t len) {
     int written = 0;
     while (offset < len) {
         written = write(sock, ((char *)start) + offset, len - offset);
-        if (written == -1) {
-            perror("write");
-            return -1;
+        switch (written) {
+            case 0:
+                return -2;
+            case -1:
+                perror("write");
+                return -1;
+            default:
+                offset += written;
         }
-        offset += written;
     }
     return 0;
 }
@@ -27,11 +31,15 @@ int tcp_receive(int sock, void *dest, size_t len) {
     int r;
     while (offset < len) {
         r = read(sock, ((char *)dest) + offset, len - offset);
-        if (r == -1) {
-            perror("read");
-            return -1;
+        switch (r) {
+            case -1:
+                perror("read");
+                return -1;
+            case 0:
+                return -2;
+            default:
+                offset += r;
         }
-        offset += r;
     }
     return 0;
 }

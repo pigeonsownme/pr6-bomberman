@@ -5,10 +5,10 @@
 #include <netinet/in.h>
 
 /* Send `len` bytes starting from `start` through TCP socket `sock`. All `len` bytes are guaranteed to be sent (this
- * loops on `send`). */
+ * loops on `send`). Returns `-1` on error, `0` on success, and `-2` if the connection has been closed. */
 int tcp_send(int sock, void *start, size_t len);
 /* Receive `len` bytes from TCP socket `sock` and place them at `dest`. All `len` bytes are guaranteed to be received
- * (this loops on `recv`). */
+ * (this loops on `recv`). Returns `-1` on error, `0` on success, and `-2` if the connection has been closed. */
 int tcp_receive(int sock, void *dest, size_t len);
 int multicast_send(int sock, struct sockaddr_in6 addr, void *start, size_t len);
 int multicast_receive(int sock, void *dest, size_t len);
