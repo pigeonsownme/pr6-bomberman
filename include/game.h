@@ -40,7 +40,11 @@ typedef enum {
     TILE_INDESTRUCTIBLE,
     TILE_DESTRUCTIBLE,
     TILE_BOMB,
-    TILE_EXPLODING
+    TILE_EXPLODING,
+    TILE_PLAYER0,
+    TILE_PLAYER1,
+    TILE_PLAYER2,
+    TILE_PLAYER3,
 } Tile;
 
 typedef struct PositionList {
