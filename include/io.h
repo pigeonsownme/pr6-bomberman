@@ -2,6 +2,7 @@
 #define VIEW_H
 
 #include "../include/game.h"
+#include <stdint.h>
 
 typedef enum Input {
     INPUT_MOVE_N,
@@ -15,7 +16,7 @@ typedef enum Input {
 
 int view_init();
 void view_close();
-void view_draw_game(int width, int height, Tile *grid);
+void view_draw_game(int width, int height, uint8_t *grid);
 void view_draw_chat();
 Input input_get_key();
 int input_get_chat_message(char *dest, int dsize);

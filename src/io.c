@@ -1,5 +1,6 @@
 #include "../include/io.h"
 
+#include "../include/game.h"
 #include <curses.h>
 #include <stdlib.h>
 #include <string.h>
@@ -105,62 +106,74 @@ void view_close() {
     free(chat.data);
 }
 
-void view_draw_game(int width, int height, Tile *grid) {
+void view_draw_game(int width, int height, uint8_t *data) {
     game_height = height;
 
-    int color;
+    int fg_color;
+    int bg_color;
     char char1;
     char char2;
     for (int x = 0; x < width; ++x) {
-        for (int y = 0; y < width; ++y) {
-            switch (grid[width * y + x]) {
+        for (int y = 0; y < height; ++y) {
+            int test = width * y + x;
+            Tile t = data[test];
+            switch (t) {
                 case TILE_EMPTY:
                     char1 = ' ';
                     char2 = ' ';
-                    color = COLOR_BLACK;
+                    fg_color = COLOR_BLACK;
+                    bg_color = COLOR_BLACK;
                     break;
                 case TILE_INDESTRUCTIBLE:
                     char1 = ' ';
                     char2 = ' ';
-                    color = COLOR_WHITE;
+                    fg_color = COLOR_BLACK;
+                    bg_color = COLOR_WHITE;
                     break;
                 case TILE_DESTRUCTIBLE:
                     char1 = 'X';
                     char2 = 'X';
-                    color = COLOR_WHITE;
+                    fg_color = COLOR_BLACK;
+                    bg_color = COLOR_WHITE;
                     break;
                 case TILE_EXPLODING:
                     char1 = ' ';
                     char2 = ' ';
-                    color = COLOR_YELLOW;
+                    fg_color = COLOR_BLACK;
+                    bg_color = COLOR_YELLOW;
                     break;
                 case TILE_BOMB:
                     char1 = '[';
                     char2 = ']';
-                    color = COLOR_RED;
+                    fg_color = COLOR_BLACK;
+                    bg_color = COLOR_RED;
                     break;
                 case TILE_PLAYER0:
                     char1 = '\'';
                     char2 = '\'';
-                    color = COLOR_BLUE;
+                    fg_color = COLOR_WHITE;
+                    bg_color = COLOR_BLUE;
                     break;
                 case TILE_PLAYER1:
                     char1 = '\'';
                     char2 = '\'';
-                    color = COLOR_GREEN;
+                    fg_color = COLOR_WHITE;
+                    bg_color = COLOR_GREEN;
                     break;
                 case TILE_PLAYER2:
                     char1 = '\'';
                     char2 = '\'';
-                    color = COLOR_CYAN;
+                    fg_color = COLOR_WHITE;
+                    bg_color = COLOR_CYAN;
                     break;
                 case TILE_PLAYER3:
                     char1 = '\'';
                     char2 = '\'';
-                    color = COLOR_MAGENTA;
+                    fg_color = COLOR_WHITE;
+                    bg_color = COLOR_MAGENTA;
                     break;
             }
-            set_colors(COLOR_BLACK, color);
+            set_colors(fg_color, bg_color);
             mvaddch(y, x * 2, char1);
             mvaddch(y, x * 2 + 1, char2);
         }

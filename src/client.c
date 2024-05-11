@@ -1,8 +1,10 @@
 #include "../include/client.h"
 
 #include "../include/network.h"
+#include "../include/io.h"
 #include <arpa/inet.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -30,7 +32,7 @@ int receive_lobby_join_message(int server_tcp_sock, uint16_t dest[11]) {
     return 0;
 }
 
-int send_player_ready_message(int tcp_sock, bool duos, int p_id, int team) {
+int send_client_ready_message(int tcp_sock, bool duos, int p_id, int team) {
     uint16_t message = htons((duos ? 4 : 3) << 3);
     message |= htons(p_id << 1);
     message |= htons(team);
@@ -40,14 +42,6 @@ int send_player_ready_message(int tcp_sock, bool duos, int p_id, int team) {
     }
 
     return 0;
-}
-void send_player_action(int udp_sock, struct sockaddr_in6 *serv_addr,int p_id int action) {
-    uint16_t buffer[2];
-    buffer[0] = htons(action);
-    int ret = sendto(udp_sock, buffer, sizeof(buffer), 0, (struct sockaddr *)serv_addr, sizeof(*serv_addr));
-    if (ret < 0) {
-        perror("Failed to send action");
-    }
 }
 
 void bomberman_client(char *addr, int port, bool duos) {
@@ -94,10 +88,30 @@ void bomberman_client(char *addr, int port, bool duos) {
     }
 
     int mc_sock = create_multicast_receiver_socket(mc_addr, mc_port);
-    send_player_ready_message(tcp_sock, duos, p_id, team);
-    game_loop(udp_sock, player_id);
+    send_client_ready_message(tcp_sock, duos, p_id, team);
 
-    mc_sock = mc_sock; // TODO this avoids a warning while we wait for mc_sock to be used
+    uint16_t m[3];
+    ret = multicast_receive(mc_sock, m, sizeof(uint16_t) * 3);
+    if (ntohs(m[0]) >> 3 != 11) {
+        exit(EXIT_FAILURE);
+    }
+    int w = ntohs(((uint8_t *)m)[5] << 8);
+    int h = ntohs(((uint8_t *)m)[4] << 8);
+    uint8_t *data = malloc(sizeof(uint8_t) * w * h);
+    if (data == NULL) {
+        exit(EXIT_FAILURE);
+    }
+    fprintf(stderr, "Receiving %ld bytes from server.\n", sizeof(uint8_t) * w * h);
+    ret = multicast_receive(mc_sock, data, sizeof(uint8_t) * w * h);
+    fprintf(stderr, "%s\n", ret == -1 ? "Failure" : "Success");
+    for (int i = 0; i < sizeof(uint8_t) * w * h; ++i) {
+        data[i] = ntohs(data[i] << 8);
+    }
+
+    view_init();
+    view_draw_game(w, h, data);
+    sleep(10);
+    view_close();
 
     exit(EXIT_SUCCESS);
 }

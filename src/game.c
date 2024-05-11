@@ -21,8 +21,8 @@ void setup_grid(Game *g) {
             SET_CELL_AT(g, x, y, TILE_EMPTY);
         }
     }
-    for (int x = 1; x < height; x += 2) {
-        for (int y = 1; y < height; y += 2) {
+    for (int x = 1; x < width - 1; x += 2) {
+        for (int y = 1; y < height - 1; y += 2) {
             SET_CELL_AT(g, x, y, TILE_INDESTRUCTIBLE);
         }
     }
@@ -84,13 +84,14 @@ void game_diff_clear(Game *g) {
 }
 
 int game_init(Game *game, int width, int height, bool is_2v2) {
-    srand(time(NULL));
-
     Tile *grid = malloc(sizeof(Tile) * width * height);
     if (grid == NULL) {
         perror("malloc");
         return -1;
     }
+    game->width = width;
+    game->height = height;
+
     game->grid = grid;
     setup_grid(game);
 
@@ -314,7 +315,9 @@ int game_serialise_grid(Game *g, SerialisedGameGrid *dest) {
 
     for (int x = 0; x < g->width; ++x) {
         for (int y = 0; y < g->height; ++y) {
-            dest->data[g->width * y + x] = htons((int)GET_CELL_AT(g, x, y)) >> 8;
+            Tile t = GET_CELL_AT(g, x, y);
+            uint8_t test = htons((int)t) >> 8;
+            dest->data[g->width * y + x] = test;
         }
     }
     for (int i = 0; i < NB_PLAYERS; ++i) {
