@@ -50,6 +50,9 @@ int receive_full_grid(int udp_sock, int *d_width, int *d_height, uint8_t **d_dat
 
     uint16_t m[3];
     ret = multicast_receive(udp_sock, m, sizeof(uint16_t) * 3);
+    if (ret == -1) {
+        return -1;
+    }
     if (ntohs(m[0]) >> 3 != 11) {
         return -1;
     }
@@ -57,14 +60,18 @@ int receive_full_grid(int udp_sock, int *d_width, int *d_height, uint8_t **d_dat
     int h = ntohs(((uint8_t *)m)[4] << 8);
     *d_width = w;
     *d_height = h;
-    uint8_t *data = malloc(sizeof(uint8_t) * w * h);
-    if (data == NULL) {
+    *d_data = malloc(sizeof(uint8_t) * w * h);
+    if (*d_data == NULL) {
         perror("malloc");
         return -1;
     }
-    ret = multicast_receive(udp_sock, data, sizeof(uint8_t) * w * h);
+    ret = multicast_receive(udp_sock, *d_data, sizeof(uint8_t) * w * h);
+    if (ret == -1) {
+        free(*d_data);
+        return -1;
+    }
     for (int i = 0; i < sizeof(uint8_t) * w * h; ++i) {
-        data[i] = ntohs(data[i] << 8);
+        (*d_data)[i] = ntohs((*d_data)[i] << 8);
     }
 
     return 0;
@@ -75,19 +82,27 @@ int receive_diff(int udp_sock, int *d_nb, uint8_t **d_data) {
 
     uint8_t m[5];
     ret = multicast_receive(udp_sock, m, sizeof(uint8_t) * 5);
+    if (ret == -1) {
+        return -1;
+    }
     if (ntohs(((uint16_t *)m)[0]) >> 3 != 12) {
         return -1;
     }
-    int nb = ntohs(((uint16_t *)m)[1]);
+    int nb = ntohs(m[4] << 8);
     *d_nb = nb;
-    uint8_t *data = malloc(sizeof(uint8_t) * nb * 3);
-    if (data == NULL) {
+    *d_data = malloc(sizeof(uint8_t) * nb * 3);
+    if (*d_data == NULL) {
         perror("malloc");
         return -1;
     }
-    ret = multicast_receive(udp_sock, data, sizeof(uint8_t) * nb * 3);
+    ret = multicast_receive(udp_sock, *d_data, sizeof(uint8_t) * nb * 3);
+    if (ret == -1) {
+        free(*d_data);
+        return -1;
+    }
     for (int i = 0; i < sizeof(uint8_t) * nb * 3; ++i) {
-        data[i] = ntohs(data[i] << 8);
+        uint8_t test = ntohs((*d_data)[i] << 8);
+        (*d_data)[i] = test;
     }
 
     return 0;
@@ -97,9 +112,9 @@ void grid_apply_diff(int width, int height, uint8_t *grid, int nb, uint8_t *data
     int x, y;
     uint8_t v;
     for (int i = 0; i < nb; ++i) {
-        y = data[i];
-        x = data[i + 1];
-        v = data[i + 2];
+        y = data[i * 3];
+        x = data[i * 3 + 1];
+        v = data[i * 3 + 2];
         grid[width * y + x] = v;
     }
 }
@@ -163,7 +178,19 @@ void bomberman_client(char *addr, int port, bool duos) {
 
     view_init();
     view_draw_game(width, height, data);
-    sleep(10);
+
+    int nb;
+    uint8_t *diff;
+    while (true) {
+        ret = receive_diff(mc_sock, &nb, &diff);
+        if (ret == -1) {
+            exit(EXIT_FAILURE);
+        }
+        grid_apply_diff(width, height, data, nb, diff);
+        free(diff);
+        view_draw_game(width, height, data);
+    }
+    free(data);
     view_close();
 
     exit(EXIT_SUCCESS);

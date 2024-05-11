@@ -276,8 +276,17 @@ void *manage_lobby(void *args) {
         return NULL;
     }
 
+    int n = 0;
+    bool right = true;
     while (!game_is_over(g)) {
-        sleep(5);
+        if (n >= 3) {
+            n = 0;
+            right = !right;
+        }
+        game_execute_action(&g, 0, right ? ACTION_MOVE_E : ACTION_MOVE_W);
+        ++n;
+        send_diff(l_index, &g);
+        sleep(1);
     }
 
     game_close(&g);

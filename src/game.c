@@ -213,7 +213,7 @@ void explode_bomb(Game *game, Bomb *bomb) {
     }
 }
 
-void execute_action(Game *game, int player_id, Action action) {
+void game_execute_action(Game *game, int player_id, Action action) {
     Player *player = &game->players[player_id];
     if (!player->alive) {
         return; // Ignore actions from players who are no longer alive
@@ -348,6 +348,7 @@ int game_diff_size(Game *g) {
     return c;
 }
 
+// TODO test this
 int game_serialise_diff(Game *g, SerialisedGameDiff *dest) {
     int size = game_diff_size(g);
 
