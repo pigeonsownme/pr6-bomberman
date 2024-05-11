@@ -1,5 +1,6 @@
 #include "../include/server.h"
 
+#include "../include/game.h"
 #include "../include/network.h"
 #include <arpa/inet.h>
 #include <assert.h>
@@ -18,16 +19,16 @@
 #define MC_ADDR "ff0e::abcd"
 #define PLAYER_TIMEOUT 10
 
-typedef struct Player {
+typedef struct Client {
     bool joined;
     int tcp_sock;
     struct timeval since_joined;
     bool ready;
-} Player;
+} Client;
 
 typedef struct Lobby {
     bool in_use;
-    Player players[4];
+    Client clients[4];
     bool duos;
     int udp_sock;
     int mc_sock;
@@ -44,6 +45,8 @@ pthread_t threads[N_LOBBIES] = {0};
 pthread_mutex_t locks[N_LOBBIES] = {0};
 
 int server_init(int _lobby_ports_start) {
+    srand(time(NULL));
+
     lobby_ports_start = _lobby_ports_start;
 
     pthread_mutexattr_t attr;
@@ -57,11 +60,11 @@ int server_init(int _lobby_ports_start) {
     return 0;
 }
 
-/* Returns `true` if lobby `l_index` is full and all of its players are ready to play. */
+/* Returns `true` if lobby `l_index` is full and all of its clients are ready to play. */
 bool lobby_ready_to_play(int l_index) {
     pthread_mutex_lock(&locks[l_index]);
     for (int i = 0; i < 4; ++i) {
-        if (!lobbies[l_index].players[i].joined || !lobbies[l_index].players[i].ready) {
+        if (!lobbies[l_index].clients[i].joined || !lobbies[l_index].clients[i].ready) {
             pthread_mutex_unlock(&locks[l_index]);
             return false;
         }
@@ -71,26 +74,26 @@ bool lobby_ready_to_play(int l_index) {
     return true;
 }
 
-/* Kicks player `p_id` from lobby `l_index`. */
-void lobby_player_kick(int l_index, int p_id) {
+/* Kicks client `p_id` from lobby `l_index`. */
+void lobby_client_kick(int l_index, int p_id) {
     pthread_mutex_lock(&locks[l_index]);
 
-    close(lobbies[l_index].players[p_id].tcp_sock);
-    lobbies[l_index].players[p_id].ready = false;
-    lobbies[l_index].players[p_id].joined = false;
-    lobbies[l_index].players[p_id].since_joined.tv_sec = 0;
-    lobbies[l_index].players[p_id].since_joined.tv_usec = 0;
+    close(lobbies[l_index].clients[p_id].tcp_sock);
+    lobbies[l_index].clients[p_id].ready = false;
+    lobbies[l_index].clients[p_id].joined = false;
+    lobbies[l_index].clients[p_id].since_joined.tv_sec = 0;
+    lobbies[l_index].clients[p_id].since_joined.tv_usec = 0;
 
     pthread_mutex_unlock(&locks[l_index]);
 }
 
 /* Returns `0` if the message is received correctly, and `-1` if the message isn't received properly, or is wrong. */
-int receive_player_ready_message(int l_index, int p_id) {
+int receive_client_ready_message(int l_index, int p_id) {
     pthread_mutex_lock(&locks[l_index]);
 
     int ret;
     uint16_t message;
-    ret = tcp_receive(lobbies[l_index].players[p_id].tcp_sock, &message, sizeof(message));
+    ret = tcp_receive(lobbies[l_index].clients[p_id].tcp_sock, &message, sizeof(message));
     if (ret < 0) {
         pthread_mutex_unlock(&locks[l_index]);
         return -1;
@@ -126,7 +129,7 @@ void close_lobby(int l_index) {
     pthread_mutex_lock(&locks[l_index]);
 
     for (int i = 0; i < 4; ++i) {
-        lobby_player_kick(l_index, i);
+        lobby_client_kick(l_index, i);
     }
     close(lobbies[l_index].udp_sock);
     close(lobbies[l_index].mc_sock);
@@ -151,12 +154,13 @@ void *manage_lobby(void *args) {
         FD_ZERO(&set);
         int max = -1;
         for (int i = 0; i < 4; ++i) {
-            if (lobbies[l_index].players[i].joined) {
-                int sock = lobbies[l_index].players[i].tcp_sock;
+            if (lobbies[l_index].clients[i].joined) {
+                int sock = lobbies[l_index].clients[i].tcp_sock;
                 FD_SET(sock, &set);
                 max = max > sock ? max : sock;
             }
         }
+
         struct timeval timeout;
         timeout.tv_sec = 0;
         timeout.tv_usec = 100000;
@@ -164,11 +168,15 @@ void *manage_lobby(void *args) {
         struct timeval time_before;
         gettimeofday(&time_before, NULL);
 
+        pthread_mutex_unlock(&locks[l_index]);
+
         ret = select(max + 1, &set, NULL, NULL, &timeout);
         if (ret == -1) {
             perror("select");
             exit(EXIT_FAILURE);
         }
+
+        pthread_mutex_lock(&locks[l_index]);
 
         struct timeval time_after;
         gettimeofday(&time_after, NULL);
@@ -177,27 +185,68 @@ void *manage_lobby(void *args) {
         timersub(&time_after, &time_before, &delta);
 
         for (int i = 0; i < 4; ++i) {
-            if (lobbies[l_index].players[i].joined) {
-                timeradd(&delta, &lobbies[l_index].players[i].since_joined, &lobbies[l_index].players[i].since_joined);
+            if (lobbies[l_index].clients[i].joined) {
+                timeradd(&delta, &lobbies[l_index].clients[i].since_joined, &lobbies[l_index].clients[i].since_joined);
 
-                if (FD_ISSET(lobbies[l_index].players[i].tcp_sock, &set)) {
-                    if (!lobbies[l_index].players[i].ready) {
-                        ret = receive_player_ready_message(l_index, i);
+                if (FD_ISSET(lobbies[l_index].clients[i].tcp_sock, &set)) {
+                    if (!lobbies[l_index].clients[i].ready) {
+                        ret = receive_client_ready_message(l_index, i);
                         if (ret == 0) {
-                            lobbies[l_index].players[i].ready = true;
+                            lobbies[l_index].clients[i].ready = true;
                         } else {
-                            lobby_player_kick(l_index, i);
+                            lobby_client_kick(l_index, i);
                         }
                     }
-                } else if (lobbies[l_index].players[i].since_joined.tv_sec > PLAYER_TIMEOUT) {
-                    lobby_player_kick(l_index, i);
+                } else if (lobbies[l_index].clients[i].since_joined.tv_sec > PLAYER_TIMEOUT) {
+                    lobby_client_kick(l_index, i);
                 }
             }
         }
         pthread_mutex_unlock(&locks[l_index]);
     }
 
-    // TODO now start the game itself
+    Game g;
+    ret = game_init(&g, GRID_WIDTH, GRID_HEIGHT, lobbies[l_index].duos);
+    if (ret == -1) {
+        close_lobby(l_index);
+        return NULL;
+    }
+
+    SerialisedGameGrid s;
+    ret = game_serialise_grid(&g, &s);
+    if (ret == -1) {
+        game_close(&g);
+        close_lobby(l_index);
+        return NULL;
+    }
+
+    uint16_t full_broadcast[3] = {0};
+    full_broadcast[0] = htons(11 << 3);
+    full_broadcast[1] = s.num;
+    ((uint8_t *) full_broadcast)[4] = s.height;
+    ((uint8_t *) full_broadcast)[5] = s.width;
+
+    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, full_broadcast, sizeof(uint16_t) * 3);
+    if (ret == -1) {
+        game_close(&g);
+        close_lobby(l_index);
+        return NULL;
+    }
+    fprintf(stderr, "Sending %d bytes in lobby %d.\n", s.len, l_index);
+    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, s.data, s.len);
+    if (ret == -1) {
+        game_close(&g);
+        close_lobby(l_index);
+        return NULL;
+    }
+
+    while (!game_is_over(g)) {
+        sleep(5);
+    }
+
+    game_close(&g);
+
+    // TODO send victory message
 
     close_lobby(l_index);
 
@@ -230,11 +279,11 @@ int initialise_lobby(int l_index, bool duos) {
 
     lobbies[l_index].in_use = true;
     for (int i = 0; i < 4; ++i) {
-        lobbies[l_index].players[i].joined = false;
-        lobbies[l_index].players[i].tcp_sock = -1;
-        lobbies[l_index].players[i].since_joined.tv_sec = 0;
-        lobbies[l_index].players[i].since_joined.tv_usec = 0;
-        lobbies[l_index].players[i].ready = false;
+        lobbies[l_index].clients[i].joined = false;
+        lobbies[l_index].clients[i].tcp_sock = -1;
+        lobbies[l_index].clients[i].since_joined.tv_sec = 0;
+        lobbies[l_index].clients[i].since_joined.tv_usec = 0;
+        lobbies[l_index].clients[i].ready = false;
     }
 
     pthread_mutex_unlock(&locks[l_index]);
@@ -243,11 +292,11 @@ int initialise_lobby(int l_index, bool duos) {
     return 0;
 }
 
-/* Returns `true` if lobby `l_index` has 4 connected players. */
+/* Returns `true` if lobby `l_index` has 4 connected clients. */
 bool lobby_is_full(int l_index) {
     pthread_mutex_lock(&locks[l_index]);
     for (int i = 0; i < 4; ++i) {
-        if (!lobbies[l_index].players[i].joined) {
+        if (!lobbies[l_index].clients[i].joined) {
             pthread_mutex_unlock(&locks[l_index]);
             return false;
         }
@@ -257,11 +306,11 @@ bool lobby_is_full(int l_index) {
     return true;
 }
 
-int lobby_number_of_players(int l_index) {
+int lobby_number_of_clients(int l_index) {
     pthread_mutex_lock(&locks[l_index]);
     int n = 0;
     for (int i = 0; i < 4; ++i) {
-        if (lobbies[l_index].players[i].joined) {
+        if (lobbies[l_index].clients[i].joined) {
             ++n;
         }
     }
@@ -277,14 +326,14 @@ int send_lobby_join_message(Lobby l, int p_id) {
     buf[2] = htons(l.mc_port);
     inet_pton(AF_INET6, MC_ADDR, buf + 3);
 
-    return tcp_send(l.players[p_id].tcp_sock, buf, 2 * 11);
+    return tcp_send(l.clients[p_id].tcp_sock, buf, 2 * 11);
 }
 
 int receive_client_join_message(int client_sock, uint16_t *dest) {
     return tcp_receive(client_sock, dest, sizeof(uint16_t));
 }
 
-void *add_player(void *arg) {
+void *add_client(void *arg) {
     int ret;
 
     int client_sock = (long)arg;
@@ -303,7 +352,7 @@ void *add_player(void *arg) {
     bool duos = (2 == ntohs(message << 3));
 
     int l_index = 0;
-    // look for a lobby awaiting players
+    // look for a lobby awaiting clients
     while (l_index < N_LOBBIES) {
         pthread_mutex_lock(&locks[l_index]);
         if (!lobbies[l_index].in_use) {
@@ -347,7 +396,7 @@ void *add_player(void *arg) {
 
     int p_id = -1;
     for (int i = 0; i < 4; ++i) {
-        if (!lobbies[l_index].players[i].joined) {
+        if (!lobbies[l_index].clients[i].joined) {
             p_id = i;
             break;
         }
@@ -358,7 +407,7 @@ void *add_player(void *arg) {
         pthread_exit(NULL);
     }
 
-    lobbies[l_index].players[p_id].tcp_sock = client_sock;
+    lobbies[l_index].clients[p_id].tcp_sock = client_sock;
 
     ret = send_lobby_join_message(lobbies[l_index], p_id);
     if (ret < 0) {
@@ -367,9 +416,9 @@ void *add_player(void *arg) {
         pthread_exit(NULL);
     }
 
-    lobbies[l_index].players[p_id].joined = true;
+    lobbies[l_index].clients[p_id].joined = true;
     pthread_mutex_unlock(&locks[l_index]);
-    printf("Added player %d to lobby %d\n", p_id, l_index);
+    printf("Added client %d to lobby %d\n", p_id, l_index);
     return NULL;
 }
 
@@ -394,6 +443,6 @@ void bomberman_server(int port) {
         fcntl(client_sock, F_SETFL, flags | O_NONBLOCK);
 
         pthread_t t;
-        pthread_create(&t, NULL, &add_player, (void *)(long)client_sock);
+        pthread_create(&t, NULL, &add_client, (void *)(long)client_sock);
     }
 }
