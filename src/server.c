@@ -138,6 +138,63 @@ void close_lobby(int l_index) {
     pthread_mutex_unlock(&locks[l_index]);
 }
 
+int send_full_grid(int l_index, Game *g) {
+    int ret;
+
+    SerialisedGameGrid s;
+    ret = game_serialise_grid(g, &s);
+    if (ret == -1) {
+        return -1;
+    }
+
+    uint16_t full_broadcast[3] = {0};
+    full_broadcast[0] = htons(11 << 3);
+    full_broadcast[1] = s.num;
+    ((uint8_t *)full_broadcast)[4] = s.height;
+    ((uint8_t *)full_broadcast)[5] = s.width;
+
+    for (int i = 0; i < 3; ++i) {
+        ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, full_broadcast + i, sizeof(uint16_t));
+        if (ret == -1) {
+            return -1;
+        }
+    }
+    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, s.data, s.len);
+    if (ret == -1) {
+        return -1;
+    }
+
+    return 0;
+}
+
+int send_diff(int l_index, Game *g) {
+    int ret;
+
+    SerialisedGameDiff s;
+    ret = game_serialise_diff(g, &s);
+    if (ret == -1) {
+        return -1;
+    }
+
+    uint8_t diff_broadcast[5] = {0};
+    ((uint16_t *)diff_broadcast)[0] = htons(12 << 3);
+    ((uint16_t *)diff_broadcast)[1] = s.num;
+    diff_broadcast[4] = s.nb;
+
+    for (int i = 0; i < 5; ++i) {
+        ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, diff_broadcast + i, sizeof(uint8_t));
+        if (ret == -1) {
+            return -1;
+        }
+    }
+    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, s.data, s.len);
+    if (ret == -1) {
+        return -1;
+    }
+
+    return 0;
+}
+
 void *manage_lobby(void *args) {
     int l_index = (long)args;
     int ret;
@@ -212,28 +269,7 @@ void *manage_lobby(void *args) {
         return NULL;
     }
 
-    SerialisedGameGrid s;
-    ret = game_serialise_grid(&g, &s);
-    if (ret == -1) {
-        game_close(&g);
-        close_lobby(l_index);
-        return NULL;
-    }
-
-    uint16_t full_broadcast[3] = {0};
-    full_broadcast[0] = htons(11 << 3);
-    full_broadcast[1] = s.num;
-    ((uint8_t *) full_broadcast)[4] = s.height;
-    ((uint8_t *) full_broadcast)[5] = s.width;
-
-    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, full_broadcast, sizeof(uint16_t) * 3);
-    if (ret == -1) {
-        game_close(&g);
-        close_lobby(l_index);
-        return NULL;
-    }
-    fprintf(stderr, "Sending %d bytes in lobby %d.\n", s.len, l_index);
-    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, s.data, s.len);
+    ret = send_full_grid(l_index, &g);
     if (ret == -1) {
         game_close(&g);
         close_lobby(l_index);

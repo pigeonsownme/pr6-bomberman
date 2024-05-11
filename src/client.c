@@ -1,16 +1,17 @@
 #include "../include/client.h"
 
-#include "../include/network.h"
 #include "../include/io.h"
+#include "../include/network.h"
 #include <arpa/inet.h>
+#include <complex.h>
+#include <net/if.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include <pthread.h>
-#include <net/if.h>
 
 int send_server_join_message(int server_tcp_sock, bool duos) {
     uint16_t message = htons((duos ? 2 : 1) << 3);
@@ -42,6 +43,65 @@ int send_client_ready_message(int tcp_sock, bool duos, int p_id, int team) {
     }
 
     return 0;
+}
+
+int receive_full_grid(int udp_sock, int *d_width, int *d_height, uint8_t **d_data) {
+    int ret;
+
+    uint16_t m[3];
+    ret = multicast_receive(udp_sock, m, sizeof(uint16_t) * 3);
+    if (ntohs(m[0]) >> 3 != 11) {
+        return -1;
+    }
+    int w = ntohs(((uint8_t *)m)[5] << 8);
+    int h = ntohs(((uint8_t *)m)[4] << 8);
+    *d_width = w;
+    *d_height = h;
+    uint8_t *data = malloc(sizeof(uint8_t) * w * h);
+    if (data == NULL) {
+        perror("malloc");
+        return -1;
+    }
+    ret = multicast_receive(udp_sock, data, sizeof(uint8_t) * w * h);
+    for (int i = 0; i < sizeof(uint8_t) * w * h; ++i) {
+        data[i] = ntohs(data[i] << 8);
+    }
+
+    return 0;
+}
+
+int receive_diff(int udp_sock, int *d_nb, uint8_t **d_data) {
+    int ret;
+
+    uint8_t m[5];
+    ret = multicast_receive(udp_sock, m, sizeof(uint8_t) * 5);
+    if (ntohs(((uint16_t *)m)[0]) >> 3 != 12) {
+        return -1;
+    }
+    int nb = ntohs(((uint16_t *)m)[1]);
+    *d_nb = nb;
+    uint8_t *data = malloc(sizeof(uint8_t) * nb * 3);
+    if (data == NULL) {
+        perror("malloc");
+        return -1;
+    }
+    ret = multicast_receive(udp_sock, data, sizeof(uint8_t) * nb * 3);
+    for (int i = 0; i < sizeof(uint8_t) * nb * 3; ++i) {
+        data[i] = ntohs(data[i] << 8);
+    }
+
+    return 0;
+}
+
+void grid_apply_diff(int width, int height, uint8_t *grid, int nb, uint8_t *data) {
+    int x, y;
+    uint8_t v;
+    for (int i = 0; i < nb; ++i) {
+        y = data[i];
+        x = data[i + 1];
+        v = data[i + 2];
+        grid[width * y + x] = v;
+    }
 }
 
 void bomberman_client(char *addr, int port, bool duos) {
@@ -88,28 +148,21 @@ void bomberman_client(char *addr, int port, bool duos) {
     }
 
     int mc_sock = create_multicast_receiver_socket(mc_addr, mc_port);
+    if (mc_sock == -1) {
+        exit(EXIT_FAILURE);
+    }
+
     send_client_ready_message(tcp_sock, duos, p_id, team);
 
-    uint16_t m[3];
-    ret = multicast_receive(mc_sock, m, sizeof(uint16_t) * 3);
-    if (ntohs(m[0]) >> 3 != 11) {
+    int width, height;
+    uint8_t *data;
+    ret = receive_full_grid(mc_sock, &width, &height, &data);
+    if (ret == -1) {
         exit(EXIT_FAILURE);
-    }
-    int w = ntohs(((uint8_t *)m)[5] << 8);
-    int h = ntohs(((uint8_t *)m)[4] << 8);
-    uint8_t *data = malloc(sizeof(uint8_t) * w * h);
-    if (data == NULL) {
-        exit(EXIT_FAILURE);
-    }
-    fprintf(stderr, "Receiving %ld bytes from server.\n", sizeof(uint8_t) * w * h);
-    ret = multicast_receive(mc_sock, data, sizeof(uint8_t) * w * h);
-    fprintf(stderr, "%s\n", ret == -1 ? "Failure" : "Success");
-    for (int i = 0; i < sizeof(uint8_t) * w * h; ++i) {
-        data[i] = ntohs(data[i] << 8);
     }
 
     view_init();
-    view_draw_game(w, h, data);
+    view_draw_game(width, height, data);
     sleep(10);
     view_close();
 
