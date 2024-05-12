@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 #include <complex.h>
 #include <net/if.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -119,6 +120,35 @@ void grid_apply_diff(int width, int height, uint8_t *grid, int nb, uint8_t *data
     }
 }
 
+int send_action(bool duos, int p_id, int team, int udp_sock, char *addr, int udp_port, int n_input, Input input) {
+    Action a;
+    switch (input) {
+        case INPUT_NONE:
+            return 0;
+
+        case INPUT_MOVE_N:
+            a = ACTION_MOVE_N;
+        case INPUT_MOVE_E:
+            a = ACTION_MOVE_E;
+        case INPUT_MOVE_S:
+            a = ACTION_MOVE_S;
+        case INPUT_MOVE_W:
+            a = ACTION_MOVE_W;
+
+        case INPUT_BOMB:
+            a = ACTION_PLACE_BOMB;
+
+        default:
+            return 0;
+    }
+
+    uint16_t message[2];
+    message[0] = htons(team + (p_id << 1) + ((duos ? 6 : 5) << 3));
+    message[1] = htons((n_input << 3) + ((int)a));
+
+    return udp_send(udp_sock, addr, udp_port, message, sizeof(uint16_t) * 2);
+}
+
 void bomberman_client(char *addr, int port, bool duos) {
     int tcp_sock = create_client_tcp_socket(addr, port);
     if (tcp_sock == -1) {
@@ -181,6 +211,7 @@ void bomberman_client(char *addr, int port, bool duos) {
 
     int nb;
     uint8_t *diff;
+    int n_input = 0;
     while (true) {
         ret = receive_diff(mc_sock, &nb, &diff);
         if (ret == -1) {
@@ -189,6 +220,15 @@ void bomberman_client(char *addr, int port, bool duos) {
         grid_apply_diff(width, height, data, nb, diff);
         free(diff);
         view_draw_game(width, height, data);
+        Input input = input_get_key();
+        while (input != INPUT_NONE) {
+            ret = send_action(duos, p_id, team, udp_sock, addr, udp_port, n_input, input);
+            if (ret == -1) {
+                exit(EXIT_FAILURE);
+            }
+            n_input = (n_input + 1) | 0b1111111111111;
+            input = input_get_key();
+        }
     }
     free(data);
     view_close();

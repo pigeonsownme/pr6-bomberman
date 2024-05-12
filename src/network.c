@@ -231,3 +231,27 @@ int multicast_send(int sock, struct sockaddr_in6 addr, void *start, size_t len) 
     }
     return 0;
 }
+
+int udp_send(int sock, char *addr, int port, void *start, size_t len) {
+    int ret;
+
+    struct sockaddr_in6 a = {0};
+    a.sin6_family = AF_INET6;
+    ret = inet_pton(AF_INET6, addr, &a.sin6_addr);
+    if (ret != 1) { // inet_pton returns 1 on success (why?)
+        return -1;
+    }
+    a.sin6_port = htons(port);
+    
+    int offset = 0;
+    int written = 0;
+    while (offset < len) {
+        written = sendto(sock, ((char *)start) + offset, len - offset, 0, (struct sockaddr *)&a, sizeof(addr));
+        if (written == -1) {
+            perror("sendto");
+            return -1;
+        }
+        offset += written;
+    }
+    return 0;
+}

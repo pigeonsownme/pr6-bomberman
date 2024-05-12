@@ -61,7 +61,7 @@ void set_colors(int fg, int bg) {
     color_set(PAIR_ID(fg, bg), NULL);
 }
 
-Input input_get() {
+Input input_get_key() {
     switch (getch()) {
         case KEY_UP:
         case 'w':
