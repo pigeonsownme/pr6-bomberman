@@ -18,6 +18,8 @@
 
 #define MC_ADDR "ff0e::abcd"
 #define PLAYER_TIMEOUT 10
+#define FREQ 50
+#define BUF_SIZE 4096
 
 typedef struct Client {
     bool joined;
@@ -147,19 +149,14 @@ int send_full_grid(int l_index, Game *g) {
         return -1;
     }
 
-    uint16_t full_broadcast[3] = {0};
-    full_broadcast[0] = htons(11 << 3);
-    full_broadcast[1] = s.num;
-    ((uint8_t *)full_broadcast)[4] = s.height;
-    ((uint8_t *)full_broadcast)[5] = s.width;
+    uint8_t buf[GRID_WIDTH * GRID_HEIGHT + 6];
+    ((uint16_t *)buf)[0] = htons(11 << 3);
+    ((uint16_t *)buf)[1] = s.num;
+    buf[4] = s.height;
+    buf[5] = s.width;
+    memcpy(buf + 6, s.data, s.len);
 
-    for (int i = 0; i < 3; ++i) {
-        ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, full_broadcast + i, sizeof(uint16_t));
-        if (ret == -1) {
-            return -1;
-        }
-    }
-    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, s.data, s.len);
+    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, buf, s.len + 6);
     if (ret == -1) {
         return -1;
     }
@@ -176,20 +173,94 @@ int send_diff(int l_index, Game *g) {
         return -1;
     }
 
-    uint8_t diff_broadcast[5] = {0};
-    ((uint16_t *)diff_broadcast)[0] = htons(12 << 3);
-    ((uint16_t *)diff_broadcast)[1] = s.num;
-    diff_broadcast[4] = s.nb;
+    uint8_t buf[BUF_SIZE];
+    ((uint16_t *)buf)[0] = htons(12 << 3);
+    ((uint16_t *)buf)[1] = s.num;
+    buf[4] = s.nb;
+    memcpy(buf + 5, s.data, s.len);
 
-    for (int i = 0; i < 5; ++i) {
-        ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, diff_broadcast + i, sizeof(uint8_t));
-        if (ret == -1) {
-            return -1;
-        }
-    }
-    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, s.data, s.len);
+    ret = multicast_send(lobbies[l_index].mc_sock, lobbies[l_index].mc_addr, buf, s.len + 5);
     if (ret == -1) {
         return -1;
+    }
+
+    return 0;
+}
+
+int receive_player_action(int l_index, int *d_p_id, int *d_num, Action *d_action) {
+    uint8_t buf[BUF_SIZE];
+    int ret = udp_receive(lobbies[l_index].udp_sock, buf, BUF_SIZE);
+    if (ret < 0) {
+        return -1;
+    }
+    int codereq = (ntohs(((uint16_t *)buf)[0])) >> 3;
+    if ((lobbies[l_index].duos && codereq != 6) || (lobbies[l_index].duos && codereq != 5)) {
+        return -1;
+    }
+    *d_p_id = (ntohs(((uint16_t *)buf)[0]) & 0x0006) >> 1;
+    *d_num = (ntohs(((uint16_t *)buf)[1]) & 0xfff8) >> 3;
+    *d_action = (Action)(ntohs(((uint16_t *)buf)[1]) & 0x0007);
+
+    return 0;
+}
+
+int receive_and_process_player_actions(int l_index, Game *g) {
+    int ret;
+
+    bool place_bomb[4] = {0};
+    Action move[4] = {ACTION_NONE, ACTION_NONE, ACTION_NONE, ACTION_NONE};
+    int nums[4] = {-1, -1, -1, -1};
+
+    struct timeval no_wait = {0};
+
+    int p_id;
+    Action action;
+    int num;
+    fd_set set;
+    while (true) {
+        FD_ZERO(&set);
+        FD_SET(lobbies[l_index].udp_sock, &set);
+        select(lobbies[l_index].udp_sock + 1, &set, NULL, NULL, &no_wait);
+        if (!FD_ISSET(lobbies[l_index].udp_sock, &set)) {
+            break;
+        }
+
+        ret = receive_player_action(l_index, &p_id, &num, &action);
+        if (ret == -1) {
+            break;
+        }
+
+        if (action != ACTION_PLACE_BOMB) {
+            if (nums[p_id] > 0b1111111110000 && nums[p_id] > num && nums[p_id] - num >= 32) {
+                continue;
+            } else if (nums[p_id] >= num) {
+                continue;
+            }
+        }
+
+        switch (action) {
+            case ACTION_MOVE_N:
+            case ACTION_MOVE_E:
+            case ACTION_MOVE_S:
+            case ACTION_MOVE_W:
+                move[p_id] = action;
+                break;
+
+            case ACTION_PLACE_BOMB:
+                place_bomb[p_id] = true;
+                break;
+
+            case ACTION_NONE:
+                move[p_id] = ACTION_NONE;
+                break;
+        }
+    }
+
+    for (int i = 0; i < NB_PLAYERS; ++i) {
+        game_execute_action(g, i, move[i]);
+        if (place_bomb[i]) {
+            game_execute_action(g, i, ACTION_PLACE_BOMB);
+        }
     }
 
     return 0;
@@ -243,7 +314,10 @@ void *manage_lobby(void *args) {
 
         for (int i = 0; i < 4; ++i) {
             if (lobbies[l_index].clients[i].joined) {
-                timeradd(&delta, &lobbies[l_index].clients[i].since_joined, &lobbies[l_index].clients[i].since_joined);
+                if (!lobbies[l_index].clients[i].ready) {
+                    timeradd(&delta, &lobbies[l_index].clients[i].since_joined,
+                             &lobbies[l_index].clients[i].since_joined);
+                }
 
                 if (FD_ISSET(lobbies[l_index].clients[i].tcp_sock, &set)) {
                     if (!lobbies[l_index].clients[i].ready) {
@@ -276,17 +350,26 @@ void *manage_lobby(void *args) {
         return NULL;
     }
 
-    int n = 0;
-    bool right = true;
+    int t = 0;
     while (!game_is_over(g)) {
-        if (n >= 3) {
-            n = 0;
-            right = !right;
+        ret = receive_and_process_player_actions(l_index, &g);
+        if (ret == -1) {
+            game_close(&g);
+            close_lobby(l_index);
+            return NULL;
         }
-        game_execute_action(&g, 0, right ? ACTION_MOVE_E : ACTION_MOVE_W);
-        ++n;
-        send_diff(l_index, &g);
-        sleep(1);
+
+        game_update(&g, FREQ);
+
+        if (t >= 1000) {
+            send_full_grid(l_index, &g);
+            t = 0;
+        } else {
+            send_diff(l_index, &g);
+        }
+
+        usleep(FREQ * 1000);
+        t += FREQ;
     }
 
     game_close(&g);

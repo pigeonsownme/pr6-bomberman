@@ -85,6 +85,7 @@ bool game_is_over(Game g);
  * free-for-all, or the id of the winning team if the game was 2v2. */
 int game_get_winner(Game g);
 void game_execute_action(Game *g, int p_id, Action action);
+/* `deltaT` in milliseconds. */
 void game_update(Game *g, int deltaT);
 int game_serialise_grid(Game *g, SerialisedGameGrid *dest);
 void serialised_game_grid_free(SerialisedGameGrid *s);

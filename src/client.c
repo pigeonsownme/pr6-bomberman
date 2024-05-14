@@ -3,7 +3,6 @@
 #include "../include/io.h"
 #include "../include/network.h"
 #include <arpa/inet.h>
-#include <complex.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -13,6 +12,8 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+#define BUF_SIZE 4096
 
 int send_server_join_message(int server_tcp_sock, bool duos) {
     uint16_t message = htons((duos ? 2 : 1) << 3);
@@ -46,64 +47,53 @@ int send_client_ready_message(int tcp_sock, bool duos, int p_id, int team) {
     return 0;
 }
 
-int receive_full_grid(int udp_sock, int *d_width, int *d_height, uint8_t **d_data) {
-    int ret;
-
-    uint16_t m[3];
-    ret = multicast_receive(udp_sock, m, sizeof(uint16_t) * 3);
-    if (ret == -1) {
+int decode_full_grid(uint8_t *buf, int *d_width, int *d_height, uint8_t **d_data) {
+    if (ntohs(((uint16_t *)buf)[0]) >> 3 != 11) {
         return -1;
     }
-    if (ntohs(m[0]) >> 3 != 11) {
-        return -1;
-    }
-    int w = ntohs(((uint8_t *)m)[5] << 8);
-    int h = ntohs(((uint8_t *)m)[4] << 8);
+    int w = ntohs(buf[5] << 8);
+    int h = ntohs(buf[4] << 8);
     *d_width = w;
     *d_height = h;
-    *d_data = malloc(sizeof(uint8_t) * w * h);
     if (*d_data == NULL) {
-        perror("malloc");
-        return -1;
+        *d_data = malloc(sizeof(uint8_t) * w * h);
+        if (*d_data == NULL) {
+            perror("malloc");
+            return -1;
+        }
     }
-    ret = multicast_receive(udp_sock, *d_data, sizeof(uint8_t) * w * h);
-    if (ret == -1) {
-        free(*d_data);
-        return -1;
-    }
-    for (int i = 0; i < sizeof(uint8_t) * w * h; ++i) {
-        (*d_data)[i] = ntohs((*d_data)[i] << 8);
+    for (int i = 0; i < w * h; ++i) {
+        (*d_data)[i] = ntohs(buf[i + 6] << 8);
     }
 
     return 0;
 }
 
-int receive_diff(int udp_sock, int *d_nb, uint8_t **d_data) {
+int receive_full_grid(int udp_sock, int *d_width, int *d_height, uint8_t **d_data) {
     int ret;
 
-    uint8_t m[5];
-    ret = multicast_receive(udp_sock, m, sizeof(uint8_t) * 5);
+    uint8_t buf[BUF_SIZE];
+    ret = multicast_receive(udp_sock, buf, BUF_SIZE);
     if (ret == -1) {
         return -1;
     }
-    if (ntohs(((uint16_t *)m)[0]) >> 3 != 12) {
+
+    return decode_full_grid(buf, d_width, d_height, d_data);
+}
+
+int decode_diff(uint8_t *buf, int *d_nb, uint8_t **d_data) {
+    if (ntohs(((uint16_t *)buf)[0]) >> 3 != 12) {
         return -1;
     }
-    int nb = ntohs(m[4] << 8);
+    int nb = ntohs(buf[4] << 8);
     *d_nb = nb;
     *d_data = malloc(sizeof(uint8_t) * nb * 3);
     if (*d_data == NULL) {
         perror("malloc");
         return -1;
     }
-    ret = multicast_receive(udp_sock, *d_data, sizeof(uint8_t) * nb * 3);
-    if (ret == -1) {
-        free(*d_data);
-        return -1;
-    }
     for (int i = 0; i < sizeof(uint8_t) * nb * 3; ++i) {
-        uint8_t test = ntohs((*d_data)[i] << 8);
-        (*d_data)[i] = test;
+        (*d_data)[i] = ntohs(buf[i + 5] << 8);
     }
 
     return 0;
@@ -120,6 +110,27 @@ void grid_apply_diff(int width, int height, uint8_t *grid, int nb, uint8_t *data
     }
 }
 
+int receive_and_process_game_state_update(int mc_sock, int width, int height, uint8_t **d_data) {
+    int ret;
+
+    uint8_t buf[BUF_SIZE];
+    ret = multicast_receive(mc_sock, buf, BUF_SIZE);
+    if (ret == -1) {
+        return -1;
+    }
+
+    uint8_t *diff;
+    int nb;
+    if (decode_full_grid(buf, &width, &height, d_data) == 0) {
+        return 0;
+    } else if (decode_diff(buf, &nb, &diff) == 0) {
+        grid_apply_diff(width, height, *d_data, nb, diff);
+        free(diff);
+        return 0;
+    }
+    return -1;
+}
+
 int send_action(bool duos, int p_id, int team, int udp_sock, char *addr, int udp_port, int n_input, Input input) {
     Action a;
     switch (input) {
@@ -128,15 +139,20 @@ int send_action(bool duos, int p_id, int team, int udp_sock, char *addr, int udp
 
         case INPUT_MOVE_N:
             a = ACTION_MOVE_N;
+            break;
         case INPUT_MOVE_E:
             a = ACTION_MOVE_E;
+            break;
         case INPUT_MOVE_S:
             a = ACTION_MOVE_S;
+            break;
         case INPUT_MOVE_W:
             a = ACTION_MOVE_W;
+            break;
 
         case INPUT_BOMB:
             a = ACTION_PLACE_BOMB;
+            break;
 
         default:
             return 0;
@@ -200,7 +216,7 @@ void bomberman_client(char *addr, int port, bool duos) {
     send_client_ready_message(tcp_sock, duos, p_id, team);
 
     int width, height;
-    uint8_t *data;
+    uint8_t *data = NULL;
     ret = receive_full_grid(mc_sock, &width, &height, &data);
     if (ret == -1) {
         exit(EXIT_FAILURE);
@@ -209,16 +225,12 @@ void bomberman_client(char *addr, int port, bool duos) {
     view_init();
     view_draw_game(width, height, data);
 
-    int nb;
-    uint8_t *diff;
     int n_input = 0;
     while (true) {
-        ret = receive_diff(mc_sock, &nb, &diff);
+        ret = receive_and_process_game_state_update(mc_sock, width, height, &data);
         if (ret == -1) {
             exit(EXIT_FAILURE);
         }
-        grid_apply_diff(width, height, data, nb, diff);
-        free(diff);
         view_draw_game(width, height, data);
         Input input = input_get_key();
         while (input != INPUT_NONE) {
@@ -226,7 +238,7 @@ void bomberman_client(char *addr, int port, bool duos) {
             if (ret == -1) {
                 exit(EXIT_FAILURE);
             }
-            n_input = (n_input + 1) | 0b1111111111111;
+            n_input = (n_input + 1) & 0b1111111111111;
             input = input_get_key();
         }
     }

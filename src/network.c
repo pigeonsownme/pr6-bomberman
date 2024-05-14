@@ -205,35 +205,29 @@ int create_multicast_receiver_socket(struct in6_addr mc_addr, int mc_port) {
 }
 
 int multicast_receive(int sock, void *dest, size_t len) {
-    int offset = 0;
-    int r;
-    while (offset < len) {
-        r = read(sock, ((char *)dest) + offset, len - offset);
-        if (r == -1) {
-            perror("read");
-            return -1;
-        }
-        offset += r;
+    int r = read(sock, dest, len);
+    if (r == -1) {
+        perror("read");
+        return -1;
     }
-    return 0;
+    return r;
 }
 
 int multicast_send(int sock, struct sockaddr_in6 addr, void *start, size_t len) {
-    int offset = 0;
-    int written = 0;
-    while (offset < len) {
-        written = sendto(sock, ((char *)start) + offset, len - offset, 0, (struct sockaddr *)&addr, sizeof(addr));
-        if (written == -1) {
-            perror("sendto");
-            return -1;
-        }
-        offset += written;
+    int ret = sendto(sock, start, len, 0, (struct sockaddr *)&addr, sizeof(addr));
+    if (ret == -1) {
+        perror("sendto");
+        return -1;
     }
-    return 0;
+    return ret;
 }
 
 int udp_send(int sock, char *addr, int port, void *start, size_t len) {
     int ret;
+
+    if (strcmp("localhost", addr) == 0) {
+        addr = "::1";
+    }
 
     struct sockaddr_in6 a = {0};
     a.sin6_family = AF_INET6;
@@ -242,16 +236,25 @@ int udp_send(int sock, char *addr, int port, void *start, size_t len) {
         return -1;
     }
     a.sin6_port = htons(port);
-    
-    int offset = 0;
-    int written = 0;
-    while (offset < len) {
-        written = sendto(sock, ((char *)start) + offset, len - offset, 0, (struct sockaddr *)&a, sizeof(addr));
-        if (written == -1) {
-            perror("sendto");
-            return -1;
-        }
-        offset += written;
+
+    ret = sendto(sock, start, len, 0, (struct sockaddr *)&a, sizeof(a));
+    if (ret == -1) {
+        perror("sendto");
+        return -1;
     }
-    return 0;
+    return ret;
+}
+
+int udp_receive(int sock, void *dest, size_t len) {
+    int r;
+    r = read(sock, dest, len);
+    switch (r) {
+        case -1:
+            perror("read");
+            return -1;
+        case 0:
+            return -2;
+        default:
+            return r;
+    }
 }

@@ -167,6 +167,13 @@ void explode_bomb(Game *game, Bomb *bomb) {
 
     int x = bomb->pos.x;
     int y = bomb->pos.y;
+
+    for (int i = 0; i < NB_PLAYERS; ++i) {
+        if (game->players[i].pos.x == x && game->players[i].pos.y == y && game->players[i].alive) {
+            game->players[i].alive = false; // Player is knocked out
+        }
+    }
+
     SET_CELL_AT(game, x, y, TILE_EXPLODING);
     game_diff_add(game, x, y);
 
@@ -189,7 +196,7 @@ void explode_bomb(Game *game, Bomb *bomb) {
                 break;
             } else { // Explode tiles
                 SET_CELL_AT(game, nx, ny, TILE_EXPLODING);
-                game_diff_add(game, x, y);
+                game_diff_add(game, nx, ny);
             }
 
             // Trigger another bomb if it is hit by the explosion
@@ -331,6 +338,7 @@ int game_serialise_grid(Game *g, SerialisedGameGrid *dest) {
         }
     }
 
+    game_diff_clear(g);
     return 0;
 }
 

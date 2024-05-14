@@ -13,6 +13,7 @@ int tcp_receive(int sock, void *dest, size_t len);
 int multicast_send(int sock, struct sockaddr_in6 addr, void *start, size_t len);
 int multicast_receive(int sock, void *dest, size_t len);
 int udp_send(int sock, char *addr, int port, void *start, size_t len);
+int udp_receive(int sock, void *dest, size_t len);
 /* Creates and connects a TCP client socket to the address `address` (a string representation of an IPv6 address, such
  * as "::1", or the string `"localhost"`), and to the port `port` (in host endianness).
  *
