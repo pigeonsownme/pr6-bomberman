@@ -266,6 +266,23 @@ int receive_and_process_player_actions(int l_index, Game *g) {
     return 0;
 }
 
+int send_game_victory_message(int l_index, int winner) {
+    uint16_t message;
+    if (lobbies[l_index].duos) {
+        message = htons((16 << 3) + winner);
+    } else {
+        message = htons((15 << 3) + (winner << 2));
+    }
+
+    for (int i = 0; i < NB_PLAYERS; ++i) {
+        if (lobbies[l_index].clients[i].joined) {
+            tcp_send(lobbies[l_index].clients[i].tcp_sock, &message, sizeof(uint16_t));
+        }
+    }
+
+    return 0; // doesn't matter cos it's the end of the game
+}
+
 void *manage_lobby(void *args) {
     int l_index = (long)args;
     int ret;
@@ -372,9 +389,14 @@ void *manage_lobby(void *args) {
         t += FREQ;
     }
 
+    int winner = game_get_winner(g);
+    if (winner == -1) {
+        fprintf(stderr, "Lobby %d: Attempted to send game winner, but no winner could be determined.\n", l_index);
+    }
+
     game_close(&g);
 
-    // TODO send victory message
+    ret = send_game_victory_message(l_index, winner);
 
     close_lobby(l_index);
 

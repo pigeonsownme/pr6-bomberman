@@ -10,10 +10,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #define BUF_SIZE 4096
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
 
 int send_server_join_message(int server_tcp_sock, bool duos) {
     uint16_t message = htons((duos ? 2 : 1) << 3);
@@ -226,8 +228,32 @@ void bomberman_client(char *addr, int port, bool duos) {
     view_draw_game(width, height, data);
 
     int n_input = 0;
+    fd_set set;
+    char end_message[BUF_SIZE];
     while (true) {
-        ret = receive_and_process_game_state_update(mc_sock, width, height, &data);
+        FD_ZERO(&set);
+        FD_SET(tcp_sock, &set);
+        FD_SET(mc_sock, &set);
+        ret = select(MAX(mc_sock, tcp_sock) + 1, &set, NULL, NULL, NULL);
+        if (FD_ISSET(tcp_sock, &set)) {
+            uint16_t header;
+            ret = tcp_receive(tcp_sock, &header, sizeof(header));
+            if (ret < 0) {
+                exit(EXIT_FAILURE);
+            }
+            int codereq = ntohs(header) >> 3;
+            if ((duos && codereq == 16) || (!duos && codereq == 15)) {
+                if (duos) {
+                    snprintf(end_message, BUF_SIZE, "Team %d won !\n", ntohs(codereq) % 2);
+                } else {
+                    snprintf(end_message, BUF_SIZE, "Player %d won !\n", (ntohs(codereq) >> 1) % 4);
+                }
+                break;
+            }
+        }
+        if (FD_ISSET(mc_sock, &set)) {
+            ret = receive_and_process_game_state_update(mc_sock, width, height, &data);
+        }
         if (ret == -1) {
             exit(EXIT_FAILURE);
         }
@@ -244,6 +270,8 @@ void bomberman_client(char *addr, int port, bool duos) {
     }
     free(data);
     view_close();
+
+    printf("%s", end_message);
 
     exit(EXIT_SUCCESS);
 }
