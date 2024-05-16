@@ -172,7 +172,7 @@ void bomberman_client(char *addr, int port, bool duos) {
     }
     printf("Connected successfully\n");
 
-    int ret = send_server_join_message(tcp_sock, false);
+    int ret = send_server_join_message(tcp_sock, duos);
     if (ret == -1) {
         close(tcp_sock);
         exit(EXIT_FAILURE);

@@ -194,7 +194,7 @@ int receive_player_action(int l_index, int *d_p_id, int *d_num, Action *d_action
         return -1;
     }
     int codereq = (ntohs(((uint16_t *)buf)[0])) >> 3;
-    if ((lobbies[l_index].duos && codereq != 6) || (lobbies[l_index].duos && codereq != 5)) {
+    if ((lobbies[l_index].duos && codereq != 6) || (!lobbies[l_index].duos && codereq != 5)) {
         return -1;
     }
     *d_p_id = (ntohs(((uint16_t *)buf)[0]) & 0x0006) >> 1;
@@ -414,6 +414,7 @@ int initialise_lobby(int l_index, bool duos) {
         lobbies[l_index].clients[i].ready = false;
     }
 
+    lobbies[l_index].duos = duos;
     pthread_mutex_unlock(&locks[l_index]);
 
     pthread_create(&threads[l_index], NULL, &manage_lobby, (void *)(intptr_t)l_index);
@@ -477,7 +478,7 @@ void *add_client(void *arg) {
         pthread_exit(NULL);
     }
 
-    bool duos = (2 == ntohs(message << 3));
+    bool duos = (2 == ntohs(message) >> 3);
 
     int l_index = 0;
     // look for a lobby awaiting clients
