@@ -323,8 +323,7 @@ int game_serialise_grid(Game *g, SerialisedGameGrid *dest) {
     for (int x = 0; x < g->width; ++x) {
         for (int y = 0; y < g->height; ++y) {
             Tile t = GET_CELL_AT(g, x, y);
-            uint8_t test = htons((int)t) >> 8;
-            dest->data[g->width * y + x] = test;
+            dest->data[g->width * y + x] = htons((int)t) >> 8;
         }
     }
     for (int i = 0; i < NB_PLAYERS; ++i) {
@@ -356,7 +355,6 @@ int game_diff_size(Game *g) {
     return c;
 }
 
-// TODO test this
 int game_serialise_diff(Game *g, SerialisedGameDiff *dest) {
     int size = game_diff_size(g);
 

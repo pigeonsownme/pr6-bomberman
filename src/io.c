@@ -115,8 +115,7 @@ void view_draw_game(int width, int height, uint8_t *data) {
     char char2;
     for (int x = 0; x < width; ++x) {
         for (int y = 0; y < height; ++y) {
-            int test = width * y + x;
-            Tile t = data[test];
+            Tile t = data[width * y + x];
             switch (t) {
                 case TILE_EMPTY:
                     char1 = ' ';
