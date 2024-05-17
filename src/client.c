@@ -239,14 +239,16 @@ void bomberman_client(char *addr, int port, bool duos) {
             uint16_t header;
             ret = tcp_receive(tcp_sock, &header, sizeof(header));
             if (ret < 0) {
+                free(data);
+                view_close();
                 exit(EXIT_FAILURE);
             }
             int codereq = ntohs(header) >> 3;
             if ((duos && codereq == 16) || (!duos && codereq == 15)) {
                 if (duos) {
-                    snprintf(end_message, BUF_SIZE, "Team %d won !\n", ntohs(codereq) % 2);
+                    snprintf(end_message, BUF_SIZE, "Team %d won !\n", ntohs(header) % 2);
                 } else {
-                    snprintf(end_message, BUF_SIZE, "Player %d won !\n", (ntohs(codereq) >> 1) % 4);
+                    snprintf(end_message, BUF_SIZE, "Player %d won !\n", (ntohs(header) >> 1) % 4);
                 }
                 break;
             }
@@ -255,6 +257,8 @@ void bomberman_client(char *addr, int port, bool duos) {
             ret = receive_and_process_game_state_update(mc_sock, width, height, &data);
         }
         if (ret == -1) {
+            free(data);
+            view_close();
             exit(EXIT_FAILURE);
         }
         view_draw_game(width, height, data);
@@ -262,6 +266,8 @@ void bomberman_client(char *addr, int port, bool duos) {
         while (input != INPUT_NONE) {
             ret = send_action(duos, p_id, team, udp_sock, addr, udp_port, n_input, input);
             if (ret == -1) {
+                free(data);
+                view_close();
                 exit(EXIT_FAILURE);
             }
             n_input = (n_input + 1) & 0b1111111111111;

@@ -271,7 +271,7 @@ int send_game_victory_message(int l_index, int winner) {
     if (lobbies[l_index].duos) {
         message = htons((16 << 3) + winner);
     } else {
-        message = htons((15 << 3) + (winner << 2));
+        message = htons((15 << 3) + (winner << 1));
     }
 
     for (int i = 0; i < NB_PLAYERS; ++i) {
