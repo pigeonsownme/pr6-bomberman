@@ -36,7 +36,6 @@ int view_init() {
     curs_set(0);
     nodelay(stdscr, TRUE);
     keypad(stdscr, TRUE);
-    raw();
     start_color();
     for (int fg = 0; fg < N_COLORS; ++fg) {
         for (int bg = 0; bg < N_COLORS; ++bg) {
@@ -61,7 +60,7 @@ void set_colors(int fg, int bg) {
     color_set(PAIR_ID(fg, bg), NULL);
 }
 
-Input input_get_key() {
+Input input_get() {
     switch (getch()) {
         case KEY_UP:
         case 'w':
@@ -86,13 +85,31 @@ Input input_get_key() {
         case ' ':
             return INPUT_BOMB;
 
-        case KEY_ENTER:
         case 't':
-        case 'T':
             return INPUT_CHAT;
+        case 'T':
+            return INPUT_ALL_CHAT;
 
         default:
             return INPUT_NONE;
+    }
+}
+
+int input_get_key() {
+    return getch();
+}
+
+void view_chat_mode(bool b) {
+    if (b) {
+        echo();
+        move(LINES - 1, 0);
+        curs_set(1);
+    } else {
+        noecho();
+        curs_set(0);
+        for (int i = 0; i < COLS; ++i) {
+            mvaddch(LINES - 1, i, ' ');
+        }
     }
 }
 
@@ -101,12 +118,14 @@ void view_close() {
     curs_set(1);
     keypad(stdscr, FALSE);
     nodelay(stdscr, FALSE);
-    noraw();
     endwin();
     free(chat.data);
 }
 
 void view_draw_game(int width, int height, uint8_t *data) {
+    int start_x = getcurx(stdscr);
+    int start_y = getcury(stdscr);
+
     game_height = height;
 
     int fg_color;
@@ -177,10 +196,15 @@ void view_draw_game(int width, int height, uint8_t *data) {
             mvaddch(y, x * 2 + 1, char2);
         }
     }
+    set_colors(COLOR_WHITE, COLOR_BLACK);
+    move(start_y, start_x);
     refresh();
 }
 
 void view_draw_chat() {
+    int start_x = getcurx(stdscr);
+    int start_y = getcury(stdscr);
+
     int colors[NB_PLAYERS] = {COLOR_BLUE, COLOR_GREEN, COLOR_CYAN, COLOR_MAGENTA};
 
     for (int i = 0; i < CHATLOG_DEPTH; ++i) {
@@ -189,8 +213,13 @@ void view_draw_chat() {
         }
 
         set_colors(colors[chat.senders[i]], COLOR_BLACK);
-        mvprintw(game_height, 0, "%s", chat.data + i * chat.max_length);
+        for (int x = 0; x < COLS; ++x) {
+            mvaddch(game_height + i, x, ' ');
+        }
+        mvprintw(game_height + i, 0, "%s", chat.data + i * chat.max_length);
     }
+    move(start_y, start_x);
+    set_colors(COLOR_WHITE, COLOR_BLACK);
     refresh();
 }
 
@@ -199,12 +228,4 @@ void view_add_chat_message(int sender_id, char *msg) {
     strncpy(chat.data, msg, chat.max_length);
     memmove(chat.senders + 1, chat.senders, sizeof(int) * (CHATLOG_DEPTH - 1));
     chat.senders[0] = sender_id;
-}
-
-int input_get_chat_message(char *dest, int dsize) {
-    echo();
-    int r = mvgetnstr(LINES - 1, 0, dest, dsize);
-    noecho();
-    dest[dsize - 1] = '\0';
-    return r;
 }
