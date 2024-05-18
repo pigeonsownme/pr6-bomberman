@@ -167,6 +167,10 @@ int send_action(bool duos, int p_id, int team, int udp_sock, char *addr, int udp
     return udp_send(udp_sock, addr, udp_port, message, sizeof(uint16_t) * 2);
 }
 
+int send_chat_message(bool all_chat, char *message, int len) {
+    return 0;
+}
+
 void bomberman_client(char *addr, int port, bool duos) {
     int tcp_sock = create_client_tcp_socket(addr, port);
     if (tcp_sock == -1) {
@@ -230,6 +234,10 @@ void bomberman_client(char *addr, int port, bool duos) {
     int n_input = 0;
     fd_set set;
     char end_message[BUF_SIZE];
+    bool chat_focused = false;
+    char chat_buf[BUF_SIZE];
+    int chat_off;
+    bool all_chat;
     while (true) {
         FD_ZERO(&set);
         FD_SET(tcp_sock, &set);
@@ -262,16 +270,67 @@ void bomberman_client(char *addr, int port, bool duos) {
             exit(EXIT_FAILURE);
         }
         view_draw_game(width, height, data);
-        Input input = input_get_key();
-        while (input != INPUT_NONE) {
-            ret = send_action(duos, p_id, team, udp_sock, addr, udp_port, n_input, input);
-            if (ret == -1) {
-                free(data);
-                view_close();
-                exit(EXIT_FAILURE);
+        if (chat_focused) {
+            int input = input_get_key();
+            while (input != -1 && chat_focused) {
+                switch (input) {
+                    case '\n':
+                        if (chat_buf > 0) {
+                            chat_buf[chat_off] = '\0';
+                            ret = send_chat_message(all_chat, chat_buf, chat_off);
+                            if (ret != 0) {
+                                free(data);
+                                view_close();
+                                exit(EXIT_FAILURE);
+                            }
+                            view_add_chat_message(p_id, chat_buf);
+                        }
+                        chat_focused = false;
+                        view_chat_mode(false);
+                        view_draw_chat();
+                        break;
+
+                    case KEY_BACKSPACE:
+                        chat_off = MAX(0, chat_off - 1);
+                        chat_buf[chat_off] = '\0';
+                        break;
+
+                    default:
+                        if (chat_off > BUF_SIZE - 1) {
+                            break;
+                        }
+                        if (input > 0 && input < 128) {
+                            chat_buf[chat_off] = input;
+                            ++chat_off;
+                        }
+                        break;
+                }
+                input = input_get_key();
             }
-            n_input = (n_input + 1) & 0b1111111111111;
-            input = input_get_key();
+        } else {
+            Input input = input_get();
+            if (input == INPUT_CHAT) {
+                chat_focused = true;
+                view_chat_mode(true);
+                chat_off = 0;
+                all_chat = false;
+            } else if (input == INPUT_ALL_CHAT) {
+                chat_focused = true;
+                view_chat_mode(true);
+                chat_off = 0;
+                all_chat = true;
+            } else {
+                while (input != INPUT_NONE) {
+                    ret = send_action(duos, p_id, team, udp_sock, addr, udp_port, n_input, input);
+                    if (ret == -1) {
+                        free(data);
+                        view_close();
+                        exit(EXIT_FAILURE);
+                    }
+                    n_input = (n_input + 1) & 0b1111111111111;
+                    input = input_get();
+                }
+            }
         }
     }
     free(data);
