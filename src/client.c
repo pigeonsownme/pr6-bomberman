@@ -16,6 +16,7 @@
 
 #define BUF_SIZE 4096
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
 
 int send_server_join_message(int server_tcp_sock, bool duos) {
     uint16_t message = htons((duos ? 2 : 1) << 3);
@@ -167,8 +168,19 @@ int send_action(bool duos, int p_id, int team, int udp_sock, char *addr, int udp
     return udp_send(udp_sock, addr, udp_port, message, sizeof(uint16_t) * 2);
 }
 
-int send_chat_message(bool all_chat, char *message, int len) {
-    return 0;
+int send_chat_message(int tcp_sock, int p_id, int team, bool all_chat, char *message, int len) {
+    int ret;
+
+    int codereq = all_chat ? 13 : 14;
+    uint8_t header[3];
+    ((uint16_t *)header)[0] = htons((codereq << 3) + (p_id << 1) + team);
+    header[2] = htons(len) >> 8;
+    ret = tcp_send(tcp_sock, header, 3);
+    if (ret < 0) {
+        return -1;
+    }
+    ret = tcp_send(tcp_sock, message, len);
+    return ret < 0 ? -1 : 0;
 }
 
 void bomberman_client(char *addr, int port, bool duos) {
@@ -252,7 +264,26 @@ void bomberman_client(char *addr, int port, bool duos) {
                 exit(EXIT_FAILURE);
             }
             int codereq = ntohs(header) >> 3;
-            if ((duos && codereq == 16) || (!duos && codereq == 15)) {
+            if (codereq == 13 || codereq == 14) {
+                char buf[BUF_SIZE];
+                uint8_t len;
+                ret = tcp_receive(tcp_sock, &len, 1);
+                if (ret < 0) {
+                    free(data);
+                    view_close();
+                    exit(EXIT_FAILURE);
+                }
+                len = ntohs(len << 8);
+                ret = tcp_receive(tcp_sock, buf, len);
+                if (ret < 0) {
+                    free(data);
+                    view_close();
+                    exit(EXIT_FAILURE);
+                }
+                buf[len] = '\0';
+                view_add_chat_message((ntohs(header) >> 1) % 4, buf);
+                view_draw_chat();
+            } else if ((duos && codereq == 16) || (!duos && codereq == 15)) {
                 if (duos) {
                     snprintf(end_message, BUF_SIZE, "Team %d won !\n", ntohs(header) % 2);
                 } else {
@@ -277,7 +308,7 @@ void bomberman_client(char *addr, int port, bool duos) {
                     case '\n':
                         if (chat_buf > 0) {
                             chat_buf[chat_off] = '\0';
-                            ret = send_chat_message(all_chat, chat_buf, chat_off);
+                            ret = send_chat_message(tcp_sock, p_id, team, all_chat, chat_buf, chat_off);
                             if (ret != 0) {
                                 free(data);
                                 view_close();
@@ -313,7 +344,7 @@ void bomberman_client(char *addr, int port, bool duos) {
                 chat_focused = true;
                 view_chat_mode(true);
                 chat_off = 0;
-                all_chat = false;
+                all_chat = !duos;
             } else if (input == INPUT_ALL_CHAT) {
                 chat_focused = true;
                 view_chat_mode(true);

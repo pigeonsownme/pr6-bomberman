@@ -20,6 +20,7 @@
 #define PLAYER_TIMEOUT 10
 #define FREQ 50
 #define BUF_SIZE 4096
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
 
 typedef struct Client {
     bool joined;
@@ -283,6 +284,86 @@ int send_game_victory_message(int l_index, int winner) {
     return 0; // doesn't matter cos it's the end of the game
 }
 
+int receive_and_distribute_chat_messages(int l_index) {
+    int ret;
+
+    fd_set set;
+    FD_ZERO(&set);
+    int max_fd = 0;
+    for (int i = 0; i < NB_PLAYERS; ++i) {
+        if (lobbies[l_index].clients[i].joined) {
+            FD_SET(lobbies[l_index].clients[i].tcp_sock, &set);
+            max_fd = MAX(lobbies[l_index].clients[i].tcp_sock, max_fd);
+        }
+    }
+    struct timeval no_timeout = {0};
+    ret = select(max_fd + 1, &set, NULL, NULL, &no_timeout);
+    if (ret == -1) {
+        return -1;
+    }
+    if (ret == 0) {
+        return 0;
+    }
+
+    for (int i = 0; i < NB_PLAYERS; ++i) {
+        if (!FD_ISSET(lobbies[l_index].clients[i].tcp_sock, &set)) {
+            continue;
+        }
+
+        uint8_t header[3];
+        ret = tcp_receive(lobbies[l_index].clients[i].tcp_sock, header, 3);
+        if (ret < 0) {
+            return -1;
+        }
+        int codereq = ntohs(((uint16_t *)header)[0]) >> 3;
+        if (codereq != 13 && codereq != 14) {
+            return -1;
+        }
+        int len = ntohs(header[2] << 8);
+        if (len == 0) {
+            continue;
+        }
+        char message[BUF_SIZE];
+        ret = tcp_receive(lobbies[l_index].clients[i].tcp_sock, message, len);
+        if (ret < 0) {
+            return -1;
+        }
+        message[len] = '\0';
+        if (codereq == 13) {
+            for (int j = 0; j < NB_PLAYERS; ++j) {
+                if (lobbies[l_index].clients[j].joined && i != j) {
+                    ret = tcp_send(lobbies[l_index].clients[j].tcp_sock, header, 3);
+                    if (ret < 0) {
+                        return -1;
+                    }
+                    ret = tcp_send(lobbies[l_index].clients[j].tcp_sock, message, len);
+                    if (ret < 0) {
+                        return -1;
+                    }
+                }
+            }
+        } else {
+            if (!lobbies[l_index].duos) {
+                continue;
+            }
+            for (int j = 0; j < NB_PLAYERS; ++j) {
+                if (lobbies[l_index].clients[j].joined && i != j && i % 2 == j % 2) {
+                    ret = tcp_send(lobbies[l_index].clients[j].tcp_sock, header, 3);
+                    if (ret < 0) {
+                        return -1;
+                    }
+                    ret = tcp_send(lobbies[l_index].clients[j].tcp_sock, message, len);
+                    if (ret < 0) {
+                        return -1;
+                    }
+                }
+            }
+        }
+    }
+
+    return 0;
+}
+
 void *manage_lobby(void *args) {
     int l_index = (long)args;
     int ret;
@@ -370,6 +451,7 @@ void *manage_lobby(void *args) {
     int t = 0;
     while (!game_is_over(g)) {
         ret = receive_and_process_player_actions(l_index, &g);
+        ret = receive_and_distribute_chat_messages(l_index);
         if (ret == -1) {
             game_close(&g);
             close_lobby(l_index);
