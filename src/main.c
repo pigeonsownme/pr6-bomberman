@@ -40,6 +40,7 @@ int main(int argc, char *argv[]) {
         bool duos = false;
         int port = 0;
         char *addr = NULL;
+        struct sockaddr_in test;
         for (int i = 1; i < argc; ++i) {
             if (strcmp("--duos", argv[i]) == 0 || strcmp("-d", argv[i]) == 0) {
                 duos = true;
@@ -65,14 +66,14 @@ int main(int argc, char *argv[]) {
                             exec_name);
                     exit(EXIT_FAILURE);
                 }
-                if (strcmp("localhost", argv[i]) == 0 || inet_pton(AF_INET6, argv[i], NULL) == 1) {
+                if (strcmp("localhost", argv[i]) == 0 || inet_pton(AF_INET6, argv[i], &test) == 1) {
                     addr = argv[i];
                 } else {
                     fprintf(stderr, "Usage: %s [--duos|--free-for-all] <[--address ]address> <[--port ]port>\n",
                             exec_name);
                     exit(EXIT_FAILURE);
                 }
-            } else if (strcmp("localhost", argv[i]) == 0 || inet_pton(AF_INET6, argv[i], NULL) == 1) {
+            } else if (strcmp("localhost", argv[i]) == 0 || inet_pton(AF_INET6, argv[i], &test) == 1) {
                 addr = argv[i];
             } else if (addr != NULL && port == 0) {
                 port = atoi(argv[i]);
