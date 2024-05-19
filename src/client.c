@@ -255,6 +255,13 @@ void bomberman_client(char *addr, int port, bool duos) {
         FD_SET(tcp_sock, &set);
         FD_SET(mc_sock, &set);
         ret = select(MAX(mc_sock, tcp_sock) + 1, &set, NULL, NULL, NULL);
+        if (ret == -1) {
+            perror("select");
+            free(data);
+            exit(EXIT_FAILURE);
+        }
+
+        /* INCOMING CHAT AND END OF GAME */
         if (FD_ISSET(tcp_sock, &set)) {
             uint16_t header;
             ret = tcp_receive(tcp_sock, &header, sizeof(header));
@@ -292,16 +299,20 @@ void bomberman_client(char *addr, int port, bool duos) {
                 break;
             }
         }
+        /* GAME STATE UPDATES */
         if (FD_ISSET(mc_sock, &set)) {
             ret = receive_and_process_game_state_update(mc_sock, width, height, &data);
+            if (ret == -1) {
+                free(data);
+                view_close();
+                exit(EXIT_FAILURE);
+            }
         }
-        if (ret == -1) {
-            free(data);
-            view_close();
-            exit(EXIT_FAILURE);
-        }
+
         view_draw_game(width, height, data);
-        if (chat_focused) {
+
+        /* PROCESS INPUT */
+        if (chat_focused) { /* if chat is focused, input fills chat_buf */
             int input = input_get_key();
             while (input != -1 && chat_focused) {
                 switch (input) {
@@ -338,32 +349,28 @@ void bomberman_client(char *addr, int port, bool duos) {
                 }
                 input = input_get_key();
             }
-        } else {
-            Input input = input_get();
-            if (input == INPUT_CHAT) {
-                chat_focused = true;
-                view_chat_mode(true);
-                chat_off = 0;
-                all_chat = !duos;
-            } else if (input == INPUT_ALL_CHAT) {
-                chat_focused = true;
-                view_chat_mode(true);
-                chat_off = 0;
-                all_chat = true;
-            } else {
-                while (input != INPUT_NONE) {
-                    ret = send_action(duos, p_id, team, udp_sock, addr, udp_port, n_input, input);
-                    if (ret == -1) {
-                        free(data);
-                        view_close();
-                        exit(EXIT_FAILURE);
-                    }
-                    n_input = (n_input + 1) & 0b1111111111111;
-                    input = input_get();
+        } else { /* if game is focused, input controls game */
+            Input input;
+            while ((input = input_get()) != INPUT_NONE) {
+                if (input == INPUT_CHAT || input == INPUT_ALL_CHAT) {
+                    chat_focused = true;
+                    view_chat_mode(true);
+                    chat_off = 0;
+                    all_chat = !duos || input == INPUT_ALL_CHAT;
+                    break;
                 }
+
+                ret = send_action(duos, p_id, team, udp_sock, addr, udp_port, n_input, input);
+                if (ret == -1) {
+                    free(data);
+                    view_close();
+                    exit(EXIT_FAILURE);
+                }
+                n_input = (n_input + 1) & 0b1111111111111;
             }
         }
     }
+
     free(data);
     view_close();
 
