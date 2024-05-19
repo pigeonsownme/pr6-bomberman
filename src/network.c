@@ -1,5 +1,6 @@
 #include "../include/network.h"
 
+#include <net/if.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <stdio.h>
@@ -82,7 +83,18 @@ int create_client_tcp_socket(char *ip, int port) {
 
     struct sockaddr_in6 addr = {0};
     addr.sin6_family = AF_INET6;
-    inet_pton(AF_INET6, ip, &addr.sin6_addr);
+    ret = inet_pton(AF_INET6, ip, &addr.sin6_addr);
+    if (ret != 1) {
+        fprintf(stderr, "Address invalid\n");
+        close(sock_fd);
+        return -1;
+    }
+    addr.sin6_scope_id = 2;
+    if (addr.sin6_scope_id == 0) {
+        perror("if_nametoindex");
+        close(sock_fd);
+        return -1;
+    }
     addr.sin6_port = htons(port);
 
     ret = connect(sock_fd, (struct sockaddr *)&addr, sizeof(addr));
